@@ -17,12 +17,13 @@ interface FormData {
   data:string; hora:string; regional:string; pontoRef:string; cpfRg:string;
   vinculo:string; vinculoOutro:string;
   eventoCat:string; eventoSub:string; eventoObs:string; protocolo:string;
-  uso:string; pavimentos:string; construcao:string; idade:string; situacaoGeo:string;
+  uso:string; pavimentos:string; construcao:string; construcaoObs:string; idade:string; situacaoGeo:string;
   patologias:Record<PatologiaKey,PatologiaEntry>;
   solo:string[]; drenagem:string[]; vizinhanca:string[];
-  familias:string; adultos:string; criancas:string; idosos:string;
+  familias:string; adultos:string; criancas:string; idosos:string; obitos:string;
   vitimas:string[]; destino:string[];
   medidas:string[]; comodosAfetados:string; assistencia:string[];
+  encOutrosIdentificacao:string;
   parecer:string;
   foto1:string|null; legenda1:string; foto2:string|null; legenda2:string;
   foto3:string|null; legenda3:string; foto4:string|null; legenda4:string;
@@ -145,15 +146,16 @@ const initialData: FormData = {
   data:new Date().toISOString().split('T')[0], hora:'', regional:'', pontoRef:'', cpfRg:'',
   vinculo:'', vinculoOutro:'',
   eventoCat:'', eventoSub:'', eventoObs:'', protocolo:'',
-  uso:'', pavimentos:'', construcao:'', idade:'', situacaoGeo:'',
+  uso:'', pavimentos:'', construcao:'', construcaoObs:'', idade:'', situacaoGeo:'',
   patologias:{
     fissuras:{...EMPTY_PAT}, rachaduras:{...EMPTY_PAT}, infiltracao:{...EMPTY_PAT},
     corrosao:{...EMPTY_PAT}, abaulamento:{...EMPTY_PAT}, desprendimento:{...EMPTY_PAT},
     exposicao:{...EMPTY_PAT}, vicio:{...EMPTY_PAT},
   },
   solo:[], drenagem:[], vizinhanca:[],
-  familias:'', adultos:'', criancas:'', idosos:'', vitimas:[], destino:[],
+  familias:'', adultos:'', criancas:'', idosos:'', obitos:'', vitimas:[], destino:[],
   medidas:[], comodosAfetados:'', assistencia:[],
+  encOutrosIdentificacao:'',
   parecer:'',
   foto1:null, legenda1:'', foto2:null, legenda2:'',
   foto3:null, legenda3:'', foto4:null, legenda4:'',
@@ -279,7 +281,7 @@ const PrintDocument = React.memo(({d, printRef}:{d:FormData; printRef:React.RefO
       <PSection num={3} title="Características da Edificação">
         <Grid2>
           <PField label="Uso" value={d.uso}/>
-          <PField label="Tipo de Construção" value={d.construcao}/>
+          <PField label="Tipo de Construção" value={d.construcao + ((d.construcao === 'Mista (Madeira, Plástico e/ou Papelão)' || d.construcao === 'Não se aplica') && d.construcaoObs ? ` (${d.construcaoObs})` : '')}/>
           <PField label="Nº de Pavimentos" value={d.pavimentos}/>
           <PField label="Idade Aprox. (anos)" value={d.idade}/>
           <PField label="Situação Geográfica" value={d.situacaoGeo} wide/>
@@ -325,6 +327,7 @@ const PrintDocument = React.memo(({d, printRef}:{d:FormData; printRef:React.RefO
           <PField label="Adultos" value={d.adultos}/>
           <PField label="Crianças" value={d.criancas}/>
           <PField label="Idosos / PCD" value={d.idosos}/>
+          <PField label="Óbitos" value={d.obitos}/>
           <PField label="Situação das Vítimas" value={d.vitimas.join(', ')||'–'} wide/>
           <PField label="Destino das Famílias" value={d.destino.join(', ')||'–'} wide/>
         </Grid2>
@@ -348,7 +351,10 @@ const PrintDocument = React.memo(({d, printRef}:{d:FormData; printRef:React.RefO
         <Grid2>
           <PField label="Encaminhar para" value={d.encaminhamento.join(', ')||'–'} wide/>
           {d.encaminhamento.includes('OUTROS')&&(
-            <PField label="Órgão / Secretaria" value={d.orgaoOutros==='NAO_LISTADO'?d.orgaoOutrosTexto:d.orgaoOutros} wide/>
+            <>
+              <PField label="Órgão / Secretaria" value={d.orgaoOutros==='NAO_LISTADO'?d.orgaoOutrosTexto:d.orgaoOutros} wide/>
+              {d.encOutrosIdentificacao&&<PField label="Destinatário / Responsável" value={d.encOutrosIdentificacao} wide/>}
+            </>
           )}
           <PField label="Detalhes do Encaminhamento" value={d.detalhesEncaminhamento} wide/>
         </Grid2>
@@ -790,10 +796,13 @@ export default function App() {
         <div className="form-group">
           <label className="form-label">Tipo de Construção</label>
           <div className="option-group">
-            {['Alvenaria','Madeira','Taipa','Pré-moldado'].map(o=>(
+            {['Alvenaria','Madeira','Taipa','Pré-moldado','Mista (Madeira, Plástico e/ou Papelão)','Não se aplica'].map(o=>(
               <RadioChip key={o} label={o} checked={data.construcao===o} onChange={()=>set('construcao',o)}/>
             ))}
           </div>
+          {(data.construcao==='Mista (Madeira, Plástico e/ou Papelão)' || data.construcao==='Não se aplica') && (
+            <input name="construcaoObs" value={data.construcaoObs} onChange={setText} className="form-input" style={{marginTop:8}} placeholder="Observações sobre o tipo de construção..."/>
+          )}
         </div>
         <Field label="Nº de Pavimentos">
           <input type="number" name="pavimentos" value={data.pavimentos} onChange={setText} className="form-input" placeholder="Ex: 2" min="1"/>
@@ -850,7 +859,7 @@ export default function App() {
       <div style={{display:'flex',flexDirection:'column',gap:16,marginBottom:24}}>
         {[
           {key:'solo' as const,label:'Solo / Terreno',opts:['Fissuras no solo','Degrau de abatimento','Inclinação de postes/árvores']},
-          {key:'drenagem' as const,label:'Sistema de Drenagem',opts:['Galeria obstruída','Ausência de calhas','Água servida descartada no solo']},
+          {key:'drenagem' as const,label:'Sistema de Drenagem',opts:['Galeria obstruída','Ausência de calhas','Água servida descartada no solo','Ausência do sistema']},
           {key:'vizinhanca' as const,label:'Vizinhança',opts:['Imóvel geminado em risco','Muro de arrimo sem dreno','Obra irregular adjacente']},
         ].map(({key,label,opts})=>(
           <div className="form-group" key={key}>
@@ -869,6 +878,10 @@ export default function App() {
             <input type="number" name={k} value={data[k]} onChange={setText} className="form-input" placeholder="0" min="0"/>
           </Field>
         ))}
+        <Field label="Óbitos">
+          <input type="number" name="obitos" value={data.obitos} onChange={setText} className="form-input" placeholder="0" min="0"
+            style={{borderColor: Number(data.obitos)>0 ? '#dc2626' : undefined, boxShadow: Number(data.obitos)>0 ? '0 0 0 3px rgba(220,38,38,.1)' : undefined}}/>
+        </Field>
       </div>
       <div style={{display:'flex',flexDirection:'column',gap:14}}>
         <div className="form-group">
@@ -882,7 +895,7 @@ export default function App() {
         <div className="form-group">
           <label className="form-label">Destino das Famílias</label>
           <div className="option-group">
-            {['Casa de Parentes','Abrigo Público','Aluguel Social','Permanece no Local'].map(o=>(
+            {['Abrigo Solidário (casa de amigos ou parentes)','Abrigo Público','Aluguel Social','Permanece no Local'].map(o=>(
               <CheckChip key={o} label={o} checked={data.destino.includes(o)} onChange={()=>toggleArr('destino',o)}/>
             ))}
           </div>
@@ -911,7 +924,7 @@ export default function App() {
         <div className="form-group">
           <label className="form-label">Assistência Fornecida</label>
           <div className="option-group">
-            {['Entrega de Lona','Cesta Básica','Kit Higiene','Colchões','Aluguel Social'].map(o=>(
+            {['Entrega de Lona','Cesta Básica','Kit Higiene','Colchões','Redes','Mantas','Aluguel Social'].map(o=>(
               <CheckChip key={o} label={o} checked={data.assistencia.includes(o)} onChange={()=>toggleArr('assistencia',o)}/>
             ))}
           </div>
@@ -934,20 +947,23 @@ export default function App() {
       </div>
       {data.encaminhamento.includes('OUTROS')&&(
         <div className="dispatch-box" style={{marginBottom:16}}>
-          <Field label="Selecione o Órgão / Secretaria">
-            <select name="orgaoOutros" value={data.orgaoOutros} onChange={setText} className="form-input form-select">
-              <option value="">Selecione na lista...</option>
-              {ORGAOS.map((o,i)=><option key={i} value={o}>{o}</option>)}
-              <option value="NAO_LISTADO">Outro – Digitar manualmente</option>
-            </select>
-          </Field>
-          {data.orgaoOutros==='NAO_LISTADO'&&(
-            <div style={{marginTop:12}}>
-              <Field label="Especifique o Órgão">
+          <div className="form-grid form-grid-2">
+            <Field label="Selecione o Órgão / Secretaria" fullWidth>
+              <select name="orgaoOutros" value={data.orgaoOutros} onChange={setText} className="form-input form-select">
+                <option value="">Selecione na lista...</option>
+                {ORGAOS.map((o,i)=><option key={i} value={o}>{o}</option>)}
+                <option value="NAO_LISTADO">Outro – Digitar manualmente</option>
+              </select>
+            </Field>
+            {data.orgaoOutros==='NAO_LISTADO'&&(
+              <Field label="Especifique o Órgão" fullWidth>
                 <input name="orgaoOutrosTexto" value={data.orgaoOutrosTexto} onChange={setText} className="form-input" placeholder="Nome do órgão / secretaria..."/>
               </Field>
-            </div>
-          )}
+            )}
+            <Field label="Identificação do(s) Responsável(is) / Destinatário(s)" fullWidth>
+              <input name="encOutrosIdentificacao" value={data.encOutrosIdentificacao} onChange={setText} className="form-input" placeholder="Nome, cargo, matrícula de quem recebe o encaminhamento..."/>
+            </Field>
+          </div>
         </div>
       )}
       {data.encaminhamento.length>0&&(
