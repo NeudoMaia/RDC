@@ -1,0 +1,29 @@
+{
+  "name": "rdc-coepdc",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Sistema de Relatórios de Percepção de Riscos – COEPDC / SESEC / Fortaleza",
+  "scripts": {
+    "dev": "vite --port=3000",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "lucide-react": "^0.546.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.10",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "autoprefixer": "^10.4.21",
+    "tailwindcss": "^4.1.10",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.0"
+  }
+}

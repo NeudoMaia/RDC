@@ -1,0 +1,26 @@
+# Dependências do Node
+node_modules/
+
+# Build de produção
+dist/
+
+# Ambiente local
+.env
+.env.local
+.env.*.local
+
+# Editor
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
