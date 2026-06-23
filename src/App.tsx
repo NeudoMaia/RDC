@@ -257,7 +257,7 @@ const PrintDocument = React.memo(({d, printRef}:{d:FormData; printRef:React.RefO
       <PSection num={1} title="Identificação da Ocorrência">
         <Grid2>
           <PField label="Solicitante / Comunicante" value={d.solicitante} wide/>
-          <PField label="Endereço" value={d.endereco}/>
+          <PField label="Endereço da Ocorrência" value={d.endereco}/>
           <PField label="Bairro" value={d.bairro}/>
           <PField label="Regional" value={d.regional}/>
           <PField label="Proprietário / Responsável" value={d.proprietario}/>
@@ -341,7 +341,7 @@ const PrintDocument = React.memo(({d, printRef}:{d:FormData; printRef:React.RefO
         </Grid2>
       </PSection>
 
-      <PSection num={8} title="Informações Complementares / Nexo Causal">
+      <PSection num={8} title="Informações Complementares / Orientações à família/solicitante / Nexo Causal">
         <div style={{padding:'6px 0',fontSize:9,lineHeight:1.7,minHeight:56,borderBottom:'0.5px solid #ccc',whiteSpace:'pre-wrap'}}>
           {d.parecer||'\u00a0'}
         </div>
@@ -743,7 +743,7 @@ export default function App() {
         </Field>
         <div className="form-group full-width">
           <label className="form-label">
-            Endereço{' '}
+            Endereço da Ocorrência{' '}
             {data.endereco&&(
               <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="maps-link">
                 <MapPin size={10}/> Ver no Google Maps
@@ -963,7 +963,7 @@ export default function App() {
         </div>
       </div>
       <div className="form-section-divider"/>
-      <SectionHeader num={8} title="Informações Complementares / Nexo Causal"/>
+      <SectionHeader num={8} title="Informações Complementares / Orientações à família/solicitante / Nexo Causal"/>
       <Field label="Descrição do nexo causal, conflitos entre partes e demais observações relevantes" fullWidth>
         <textarea name="parecer" value={data.parecer} onChange={setText} className="form-input form-textarea" rows={6} placeholder="Ex: O imóvel apresenta sinais de ausência de manutenção há mais de 10 anos..."/>
       </Field>
@@ -1067,6 +1067,9 @@ export default function App() {
           <p className="signature-label">Assinatura do Supervisor</p>
           <p className="signature-sublabel">Coordenadoria de Defesa Civil</p>
         </div>
+      </div>
+      <div style={{marginTop: 32, fontSize: '0.65rem', color: '#64748b', textAlign: 'center', lineHeight: 1.5, padding: '0 20px'}}>
+        <p>Documento emitido com base nas diretrizes do <strong>Sistema Nacional de Proteção e Defesa Civil (Lei Federal nº 12.608/2012)</strong> e na legislação pertinente ao <strong>Sistema Municipal de Proteção e Defesa Civil de Fortaleza</strong>.</p>
       </div>
     </>
   );
