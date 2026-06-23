@@ -691,7 +691,39 @@ export default function App() {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onloadend = () => set(key, reader.result as string);
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        let width = img.width;
+        let height = img.height;
+        const MAX_SIZE = 800; // Redimensionar para no máximo 800px para poupar espaço
+        
+        if (width > height) {
+          if (width > MAX_SIZE) {
+            height = Math.round(height * (MAX_SIZE / width));
+            width = MAX_SIZE;
+          }
+        } else {
+          if (height > MAX_SIZE) {
+            width = Math.round(width * (MAX_SIZE / height));
+            height = MAX_SIZE;
+          }
+        }
+        
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, width, height);
+        
+        // Comprime para JPEG com 70% de qualidade
+        const compressedBase64 = canvas.toDataURL('image/jpeg', 0.7);
+        set(key, compressedBase64);
+      };
+      if (event.target?.result) {
+        img.src = event.target.result as string;
+      }
+    };
     reader.readAsDataURL(file);
   };
 
