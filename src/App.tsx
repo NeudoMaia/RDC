@@ -266,7 +266,7 @@ const PrintDocument = React.memo(({d, printRef}:{d:FormData; printRef:React.RefO
           <PField label="Hora" value={d.hora}/>
           <PField label="CPF / RG" value={d.cpfRg}/>
           <PField label="Vínculo" value={d.vinculo==='Outro'?d.vinculoOutro:d.vinculo}/>
-          <PField label="Protocolo / NUPREV" value={d.protocolo}/>
+          <PField label="Origem do Chamado" value={d.protocolo}/>
         </Grid2>
       </PSection>
 
@@ -776,8 +776,8 @@ export default function App() {
         <Field label="CPF / RG do Responsável">
           <input name="cpfRg" value={data.cpfRg} onChange={setText} className="form-input" placeholder="000.000.000-00"/>
         </Field>
-        <Field label="Protocolo / NUPREV">
-          <input name="protocolo" value={data.protocolo} onChange={setText} className="form-input" placeholder="Nº do protocolo"/>
+        <Field label="Origem do Chamado">
+          <input name="protocolo" value={data.protocolo} onChange={setText} className="form-input" placeholder="Número ou Texto"/>
         </Field>
         <div className="form-group full-width">
           <label className="form-label">Vínculo com o Imóvel</label>
