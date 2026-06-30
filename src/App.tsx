@@ -233,8 +233,8 @@ const PrintDocument = React.memo(({d, printRef}:{d:FormData; printRef:React.RefO
     <div
       ref={printRef}
       style={{
-        position:'absolute',left:'-9999px',top:0,
-        width:794, // A4 at 96dpi ≈ 794px
+        position:'absolute', left: 0, top: 0, zIndex: -1000,
+        width:794, // A4 at 96dpi ~ 794px
         background:'white',
         fontFamily:'Inter, Arial, sans-serif',
         color:'#111',
