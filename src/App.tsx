@@ -233,7 +233,6 @@ const PrintDocument = React.memo(({d, printRef}:{d:FormData; printRef:React.RefO
     <div
       ref={printRef}
       style={{
-        position:'absolute', left: 0, top: 0, zIndex: -1000,
         width:794, // A4 at 96dpi ~ 794px
         background:'white',
         fontFamily:'Inter, Arial, sans-serif',
@@ -629,6 +628,7 @@ export default function App() {
       return;
     }
     setIsGeneratingPdf(true);
+    // Aguarda a renderização do React (estado isGeneratingPdf mudar e trazer o div pra tela)
     setTimeout(() => {
       const el = printRef.current;
       if ((window as any).html2pdf) {
@@ -649,7 +649,7 @@ export default function App() {
         window.print();
         setIsGeneratingPdf(false);
       }
-    }, 300);
+    }, 800);
   };
 
   // ---- Data handlers ----
@@ -1213,8 +1213,29 @@ export default function App() {
         </div>
       </div>
 
-      {/* ---- OFF-SCREEN PRINT DOCUMENT (always in DOM) ---- */}
-      <PrintDocument d={data} printRef={printRef}/>
+      {/* ---- LOADING OVERLAY ---- */}
+      {isGeneratingPdf && (
+        <div style={{
+          position: 'fixed', left: 0, top: 0, width: '100vw', height: '100vh',
+          background: 'rgba(255,255,255,0.95)', zIndex: 99999,
+          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center'
+        }}>
+          <div style={{ width: 40, height: 40, border: '4px solid var(--brand)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite', marginBottom: 16 }} />
+          <div style={{ fontSize: 18, fontWeight: 'bold', color: 'var(--brand)' }}>Gerando PDF, aguarde...</div>
+          <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
+        </div>
+      )}
+
+      {/* ---- PRINT DOCUMENT ---- */}
+      <div style={{ 
+        position: 'absolute', 
+        left: isGeneratingPdf ? 0 : '-9999px', 
+        top: 0, 
+        zIndex: 99998, 
+        opacity: isGeneratingPdf ? 1 : 0 
+      }}>
+        <PrintDocument d={data} printRef={printRef}/>
+      </div>
 
       {/* ---- SAVED REPORTS PANEL ---- */}
       {showReports&&(
