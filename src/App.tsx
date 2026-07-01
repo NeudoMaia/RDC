@@ -2,8 +2,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   MapPin, Printer, Camera, FileText, Home, AlertTriangle,
   FileCheck, ChevronRight, ChevronLeft, RotateCcw,
-  Shield, Save, List, Trash2, FolderOpen, X, Search, CheckCircle
+  Shield, Save, List, Trash2, FolderOpen, X, Search, CheckCircle, Eye
 } from 'lucide-react';
+import { OfficialReportLayout } from './components/OfficialReportLayout';
 
 // ============================================================
 // TYPES & DATA
@@ -550,8 +551,7 @@ export default function App() {
   const [searchTerm, setSearchTerm] = useState('');
   const [savedReports, setSavedReports] = useState<SavedReport[]>([]);
   const [saveToast, setSaveToast] = useState(false);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
-  const printRef = useRef<HTMLDivElement>(null!);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [editingId, setEditingId] = useState<string|null>(null);
 
   // Load reports from localStorage on mount
@@ -560,14 +560,6 @@ export default function App() {
       const stored = localStorage.getItem(LS_KEY);
       if (stored) setSavedReports(JSON.parse(stored));
     } catch {}
-  }, []);
-
-  // Load html2pdf
-  useEffect(() => {
-    const s = document.createElement('script');
-    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
-    s.async = true;
-    document.body.appendChild(s);
   }, []);
 
   const persistReports = (reports: SavedReport[]) => {
@@ -623,33 +615,7 @@ export default function App() {
   };
 
   const handlePrint = () => {
-    if (!printRef.current) {
-      alert('Aguarde o carregamento da página e tente novamente.');
-      return;
-    }
-    setIsGeneratingPdf(true);
-    // Aguarda a renderização do React (estado isGeneratingPdf mudar e trazer o div pra tela)
-    setTimeout(() => {
-      const el = printRef.current;
-      if ((window as any).html2pdf) {
-        const opt = {
-          margin: [8, 8, 8, 8],
-          filename: `RPR-${data.numero||'SN'}-${data.ano}.pdf`,
-          image: { type: 'jpeg', quality: 0.95 },
-          html2canvas: { scale: 2, useCORS: true, allowTaint: true, windowWidth: 794 },
-          jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-          pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
-        };
-        (window as any).html2pdf().set(opt).from(el).save().then(() => {
-          setIsGeneratingPdf(false);
-        }).catch(() => {
-          setIsGeneratingPdf(false);
-        });
-      } else {
-        window.print();
-        setIsGeneratingPdf(false);
-      }
-    }, 800);
+    setShowPreviewModal(true);
   };
 
   // ---- Data handlers ----
@@ -1116,11 +1082,11 @@ export default function App() {
           </div>
         </button>
 
-        <button className="nav-item" onClick={handlePrint} disabled={isGeneratingPdf}>
-          <span className="nav-number"><Printer size={11}/></span>
+        <button className="nav-item" onClick={handlePrint}>
+          <span className="nav-number"><Eye size={11}/></span>
           <div>
-            <div>{isGeneratingPdf?'Gerando PDF...':'Gerar PDF'}</div>
-            <div style={{fontSize:'0.68rem',opacity:.55,marginTop:1}}>Relatório completo</div>
+            <div>Visualizar / Gerar PDF</div>
+            <div style={{fontSize:'0.68rem',opacity:.55,marginTop:1}}>Emissão oficial</div>
           </div>
         </button>
 
@@ -1213,29 +1179,14 @@ export default function App() {
         </div>
       </div>
 
-      {/* ---- LOADING OVERLAY ---- */}
-      {isGeneratingPdf && (
-        <div style={{
-          position: 'fixed', left: 0, top: 0, width: '100vw', height: '100vh',
-          background: 'rgba(255,255,255,0.95)', zIndex: 99999,
-          display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center'
-        }}>
-          <div style={{ width: 40, height: 40, border: '4px solid var(--brand)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite', marginBottom: 16 }} />
-          <div style={{ fontSize: 18, fontWeight: 'bold', color: 'var(--brand)' }}>Gerando PDF, aguarde...</div>
-          <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-        </div>
+      {/* ---- OFFICIAL REPORT PREVIEW MODAL ---- */}
+      {showPreviewModal && (
+        <OfficialReportLayout
+          data={data}
+          onClose={() => setShowPreviewModal(false)}
+          onSave={handleSave}
+        />
       )}
-
-      {/* ---- PRINT DOCUMENT ---- */}
-      <div style={{ 
-        position: 'absolute', 
-        left: isGeneratingPdf ? 0 : '-9999px', 
-        top: 0, 
-        zIndex: 99998, 
-        opacity: isGeneratingPdf ? 1 : 0 
-      }}>
-        <PrintDocument d={data} printRef={printRef}/>
-      </div>
 
       {/* ---- SAVED REPORTS PANEL ---- */}
       {showReports&&(
