@@ -163,6 +163,30 @@ body {
   color: white;
 }
 
+.nav-item.has-error .nav-number {
+  background: #dc2626;
+  color: white;
+}
+
+/* ---------- Mobile Drawer Controls (oculto no desktop) ---------- */
+.mobile-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--gray-200);
+  background: #fff;
+  color: var(--gray-700);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mobile-sidebar-backdrop {
+  display: none;
+}
+
 .sidebar-footer {
   margin-top: auto;
   padding: 16px 20px;
@@ -345,6 +369,58 @@ body {
 @media (max-width: 768px) {
   .form-grid-2, .form-grid-3, .form-grid-4 { grid-template-columns: 1fr; }
   .sidebar { display: none; }
+  .sidebar.mobile-open {
+    display: flex;
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: min(290px, 85vw);
+    z-index: 150;
+    box-shadow: 8px 0 32px rgba(0, 0, 0, 0.45);
+    animation: slideInLeft 0.2s ease;
+  }
+  .mobile-menu-btn { display: inline-flex; }
+  .mobile-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(2px);
+    z-index: 140;
+  }
+  .top-bar {
+    height: auto;
+    min-height: 60px;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .top-bar-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+    width: 100%;
+  }
+  .page-content {
+    padding: 16px;
+  }
+  .photo-grid {
+    grid-template-columns: 1fr;
+  }
+  .modal-toolbar {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 10px 14px;
+  }
+  .modal-toolbar-right {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+
+@keyframes slideInLeft {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
 }
 
 .form-group { display: flex; flex-direction: column; gap: 6px; }
@@ -919,6 +995,39 @@ body {
 .doc-header-date { font-size: 8pt; color: #64748b; font-weight: 600; margin-top: 2px; }
 .doc-divider { height: 1px; background: #cbd5e1; margin-bottom: 16px; }
 
+/* --- Faixa de Alerta Institucional (Interdição / Óbito) --- */
+.doc-alert-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 6px 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+}
+
+.doc-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 7.5pt;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.pill-critical {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.pill-warning {
+  background: #ea580c;
+  color: #ffffff;
+}
+
 .report-section {
   margin-bottom: 14px;
   break-inside: avoid;
@@ -1077,7 +1186,13 @@ body {
 @media print {
   @page {
     size: A4 portrait;
-    margin: 12mm 12mm 12mm 12mm;
+    margin: 12mm 12mm 14mm 12mm;
+    @bottom-right {
+      content: "Página " counter(page) " de " counter(pages);
+      font-size: 7.5pt;
+      color: #64748b;
+      font-family: Inter, Arial, sans-serif;
+    }
   }
   
   * {
@@ -1094,7 +1209,9 @@ body {
   
   /* Oculta tudo que não for a pré-visualização do documento oficial */
   .sidebar, .top-bar, .top-bar-actions, .btn, .photo-upload-area,
-  .photo-remove-btn, .alert-info, .print-hide, .modal-toolbar, .app-shell > *:not(.preview-modal-overlay) {
+  .photo-remove-btn, .alert-info, .print-hide, .modal-toolbar,
+  .mobile-menu-btn, .mobile-sidebar-backdrop, .draft-banner,
+  .app-shell > *:not(.preview-modal-overlay) {
     display: none !important;
   }
   
@@ -1122,9 +1239,130 @@ body {
     border: none !important;
   }
   
-  .report-section, .doc-photo-card, .doc-signatures-grid, .doc-legal-footer, .concise-patologia-card {
+  /* Permite que as seções principais quebrem página linearmente se necessário */
+  .report-section {
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+    margin-bottom: 8px !important;
+  }
+
+  /* Evita quebras de página em blocos individuais ou sensíveis */
+  .signature-section,
+  .doc-legal-note,
+  .doc-official-footer,
+  .doc-photo-card,
+  .concise-patologia-card {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
+  }
+
+  /* Otimizações de Espaçamento e Compactação Geral na Impressão */
+  .doc-divider {
+    margin-bottom: 8px !important;
+  }
+
+  .section-title-bar {
+    margin-bottom: 4px !important;
+    padding: 2px 6px !important;
+  }
+
+  .doc-grid {
+    gap: 4px 8px !important;
+  }
+
+  .doc-field label {
+    margin-bottom: 0px !important;
+  }
+
+  .doc-value {
+    padding-bottom: 1px !important;
+    min-height: 14px !important;
+    font-size: 8pt !important;
+  }
+
+  .doc-cobrade-box {
+    padding: 4px 8px !important;
+  }
+
+  .doc-table {
+    margin-bottom: 2px !important;
+  }
+
+  .doc-table th {
+    padding: 2px 4px !important;
+  }
+
+  .doc-table td {
+    padding: 2px 4px !important;
+  }
+
+  .doc-stats-grid {
+    gap: 4px !important;
+  }
+
+  .stat-box {
+    padding: 2px 4px !important;
+  }
+
+  .stat-val {
+    font-size: 10pt !important;
+  }
+
+  .doc-parecer-box {
+    padding: 6px 10px !important;
+  }
+
+  /* Compactar as fotos preservando os detalhes da imagem (160px de altura) */
+  .doc-photo-grid {
+    gap: 8px !important;
+  }
+
+  .doc-photo-card {
+    padding: 5px !important;
+  }
+
+  .photo-card-img-wrap {
+    height: 160px !important;
+    margin-bottom: 4px !important;
+  }
+
+  /* Compactação de Assinaturas */
+  .doc-signatures-grid {
+    gap: 20px !important;
+    margin-top: 10px !important;
+  }
+
+  .signature-box .signature-line {
+    height: 20px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .signature-section .doc-grid-3 {
+    margin-bottom: 8px !important;
+  }
+
+  .doc-signatures-grid .signature-box[style] {
+    margin-top: 8px !important;
+  }
+
+  /* Otimização do Cabeçalho e Nota Legal */
+  .doc-logos-top-bar {
+    padding-bottom: 8px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .doc-logos-top-bar img {
+    height: 52px !important;
+  }
+
+  .doc-legal-note {
+    padding: 6px 10px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .doc-official-footer {
+    margin-top: 10px !important;
+    padding-top: 8px !important;
   }
   
   thead { display: table-header-group !important; }

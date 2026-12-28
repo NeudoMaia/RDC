@@ -5,17 +5,27 @@ import {
   CheckSquare, ArrowRight
 } from 'lucide-react';
 import { FormData, PatologiaKey, PATOLOGIA_LABELS } from '../types';
+import logoDefesaCivil from './logo-defesa-civil.png';
+import { FortalezaHeaderLogo } from './OfficialLogos';
 
 interface OfficialReportLayoutProps {
   data: FormData;
   onClose: () => void;
   onSave?: () => void;
+  reportId?: string | null;
+  savedAt?: string | null;
+  updatedAt?: string | null;
+  isSaving?: boolean;
 }
 
 export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
   data,
   onClose,
-  onSave
+  onSave,
+  reportId,
+  savedAt,
+  updatedAt,
+  isSaving = false
 }) => {
   const [isConcise, setIsConcise] = useState(false);
 
@@ -31,8 +41,37 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
   };
 
   const handlePrint = () => {
+    // Define título temporário para nomear o arquivo PDF automaticamente
+    const previousTitle = document.title;
+    const safeNumero = (data.numero || 'SN').replace(/[^a-zA-Z0-9_-]/g, '');
+    const safeAno = (data.ano || '').replace(/[^0-9]/g, '');
+    const safeBairro = data.bairro
+      ? '_' + data.bairro.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '')
+      : '';
+    document.title = `RPR_${safeNumero}_${safeAno}${safeBairro}`;
+
+    const restore = () => {
+      document.title = previousTitle;
+    };
+    window.addEventListener('afterprint', restore, { once: true });
+    setTimeout(restore, 1500);
+
     // Aciona a API nativa de impressão/PDF do navegador
     window.print();
+  };
+
+  const hasInterdicaoTotal = Array.isArray(data.medidas) && data.medidas.includes('Interdição TOTAL');
+  const hasInterdicaoParcial = Array.isArray(data.medidas) && data.medidas.includes('Interdição PARCIAL');
+  const hasObitos = Number(data.obitos) > 0;
+  const hasAlertStrip = hasInterdicaoTotal || hasInterdicaoParcial || hasObitos;
+
+  const fmtDateTime = (iso: string) => {
+    try {
+      const dt = new Date(iso);
+      return `${dt.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })} às ${dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+    } catch {
+      return iso;
+    }
   };
 
   // Verifica quais patologias estão assinaladas
@@ -85,8 +124,13 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
           </div>
 
           {onSave && (
-            <button className="btn btn-secondary" onClick={onSave} title="Salvar relatório atual">
-              <CheckCircle size={15} /> Salvar Dados
+            <button
+              className="btn btn-secondary"
+              onClick={onSave}
+              disabled={isSaving}
+              title="Salvar relatório atual"
+            >
+              <CheckCircle size={15} /> {isSaving ? 'Salvando...' : 'Salvar Dados'}
             </button>
           )}
 
@@ -106,7 +150,12 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
       <div className="preview-modal-scroll">
         <div className={`official-document-a4 ${isConcise ? 'mode-concise' : 'mode-full'}`}>
           
-          {/* --- CABEÇALHO OFICIAL INSTITUCIONAL --- */}
+          {/* --- CABEÇALHO OFICIAL INSTITUCIONAL (COM LOGOS DA DEFESA CIVIL E PREFEITURA) --- */}
+          <div className="doc-logos-top-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 16, borderBottom: '2px solid #CBD5E0', marginBottom: 16 }}>
+            <img src={logoDefesaCivil} alt="Defesa Civil" style={{ height: 72, width: 'auto', display: 'block' }} />
+            <FortalezaHeaderLogo size={48} />
+          </div>
+
           <header className="doc-header report-section">
             <div className="doc-header-left">
               <div className="doc-shield-box">
@@ -116,7 +165,7 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
                 <div className="doc-org-tier1">PREFEITURA MUNICIPAL DE FORTALEZA</div>
                 <div className="doc-org-tier2">SECRETARIA DA SEGURANÇA CIDADÃ – SESEC</div>
                 <div className="doc-org-tier3">COORDENADORIA MUNICIPAL DE PROTEÇÃO E DEFESA CIVIL</div>
-                <div className="doc-org-tier4">NÚCLEO DE EMERGÊNCIA E MAPEAMENTO DE RISCO – NUEME</div>
+                <div className="doc-org-tier4">NÚCLEO EMERGENCIAL – NUEME</div>
               </div>
             </div>
 
@@ -133,6 +182,27 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
           </header>
 
           <div className="doc-divider" />
+
+          {/* --- FAIXA DE ALERTA INSTITUCIONAL (SOMENTE QUANDO APLICÁVEL) --- */}
+          {hasAlertStrip && (
+            <div className="doc-alert-strip">
+              {hasInterdicaoTotal && (
+                <span className="doc-alert-pill pill-critical">
+                  <AlertTriangle size={12} /> INTERDIÇÃO TOTAL
+                </span>
+              )}
+              {hasInterdicaoParcial && (
+                <span className="doc-alert-pill pill-warning">
+                  <AlertTriangle size={12} /> INTERDIÇÃO PARCIAL
+                </span>
+              )}
+              {hasObitos && (
+                <span className="doc-alert-pill pill-critical">
+                  <AlertTriangle size={12} /> OCORRÊNCIA COM ÓBITO ({data.obitos})
+                </span>
+              )}
+            </div>
+          )}
 
           {/* --- SEÇÃO I: IDENTIFICAÇÃO DA OCORRÊNCIA --- */}
           <section className="report-section">
@@ -182,6 +252,32 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
                 <div className="doc-field">
                   <label>Origem / Protocolo</label>
                   <div className="doc-value">{data.protocolo || '–'}</div>
+                </div>
+              )}
+              {(!isConcise || data.telefoneFixo) && (
+                <div className="doc-field">
+                  <label>Telefone Fixo</label>
+                  <div className="doc-value">{data.telefoneFixo || '–'}</div>
+                </div>
+              )}
+              {(!isConcise || data.celular) && (
+                <div className="doc-field">
+                  <label>Celular / WhatsApp</label>
+                  <div className="doc-value">
+                    {data.celular || '–'} {data.celular && data.whatsapp && <span className="text-muted" style={{ fontSize: '7.5pt' }}>(WhatsApp)</span>}
+                  </div>
+                </div>
+              )}
+              {(!isConcise || data.email) && (
+                <div className="doc-field">
+                  <label>E-mail</label>
+                  <div className="doc-value">{data.email || '–'}</div>
+                </div>
+              )}
+              {data.coordenadas && (
+                <div className="doc-field">
+                  <label>Coordenadas GPS (Lat / Lng)</label>
+                  <div className="doc-value">{data.coordenadas}</div>
                 </div>
               )}
             </div>
@@ -458,7 +554,14 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
                   <label>Assistência Humanitária Fornecida</label>
                   <div className="doc-tags-wrap">
                     {data.assistencia.length > 0 ? (
-                      data.assistencia.map(a => <span key={a} className="doc-tag tag-green">{a}</span>)
+                      data.assistencia.map(a => {
+                        const qtd = data.assistenciaQtd?.[a];
+                        return (
+                          <span key={a} className="doc-tag tag-green">
+                            <strong>{a}</strong>{qtd ? ` (${qtd})` : ''}
+                          </span>
+                        );
+                      })
                     ) : (
                       <span className="text-muted">Nenhum item de assistência humanitária entregue no ato</span>
                     )}
@@ -589,25 +692,62 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
             <div className="doc-signatures-grid">
               <div className="signature-box">
                 <div className="signature-line" />
-                <div className="signature-title">Responsável Técnico / Vistoriador</div>
+                <div className="signature-title">Equipe Responsável</div>
                 <div className="signature-sub">{data.equipe || 'Nome / Matrícula do Agente COEPDC'}</div>
               </div>
               <div className="signature-box">
                 <div className="signature-line" />
-                <div className="signature-title">Supervisão / Coordenação de Defesa Civil</div>
-                <div className="signature-sub">COEPDC / SESEC / Prefeitura de Fortaleza</div>
+                <div className="signature-title">Supervisão</div>
+                <div className="signature-sub">Supervisão de Defesa Civil</div>
+              </div>
+              <div className="signature-box" style={{ gridColumn: '1 / -1', maxWidth: '340px', margin: '20px auto 0 auto' }}>
+                <div className="signature-line" />
+                <div className="signature-title">Chefe do NUEME</div>
+                <div className="signature-sub">Núcleo Emergencial</div>
               </div>
             </div>
           </section>
 
           {/* --- RODAPÉ LEGAL INSTITUCIONAL --- */}
-          <footer className="doc-legal-footer">
-            <p>
-              Documento emitido em observância à <strong>Lei Federal nº 12.608/2012</strong> (Política Nacional de Proteção e Defesa Civil) e à legislação pertinente ao <strong>Sistema Municipal de Proteção e Defesa Civil de Fortaleza</strong>.
+          <div className="doc-legal-note" style={{ padding: '12px 16px', background: '#F8FAFC', borderRadius: 4, border: '1px solid #E2E8F0', fontSize: 11, color: '#64748B', marginBottom: 24 }}>
+            <p style={{ margin: '0 0 4px 0', lineHeight: 1.4 }}>
+              Documento emitido em observância à <strong>Lei Federal nº 12.608/2012</strong> (Política Nacional de Proteção e Defesa Civil), à legislação pertinente ao <strong>Sistema Municipal de Proteção e Defesa Civil de Fortaleza</strong> e <strong>CONFORME O CÓDIGO DA CIDADE DO MUNICÍPIO DE FORTALEZA (LEI COMPLEMENTAR Nº 270 DE 02 DE AGOSTO DE 2019)</strong>.
             </p>
-            <p className="doc-footer-meta">
-              NUEME · Núcleo de Emergência e Mapeamento de Risco &nbsp;|&nbsp; Emissão: {new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })} às {new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+            <p style={{ margin: 0, fontSize: 10, opacity: 0.85 }}>
+              NUEME · Núcleo Emergencial
+              {savedAt && (
+                <> &nbsp;|&nbsp; Registro: {fmtDateTime(savedAt)}</>
+              )}
+              {updatedAt && savedAt && updatedAt !== savedAt && (
+                <> &nbsp;|&nbsp; Atualizado: {fmtDateTime(updatedAt)}</>
+              )}
+              &nbsp;|&nbsp; Impressão: {new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })} às {new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+              {reportId && (
+                <> &nbsp;|&nbsp; Cód. Verificador: <strong>{reportId.slice(0, 8).toUpperCase()}</strong></>
+              )}
             </p>
+          </div>
+
+          {/* --- RODAPÉ OFICIAL DA DEFESA CIVIL (EXATAMENTE COMO NO DOCUMENTO INSTITUCIONAL) --- */}
+          <footer className="doc-official-footer" style={{ marginTop: 'auto', paddingTop: 16 }}>
+            <div className="doc-footer-text" style={{ marginBottom: 10 }}>
+              <div style={{ fontWeight: 900, fontSize: 12, color: '#18386B', letterSpacing: '0.3px', marginBottom: 3 }}>
+                COORDENADORIA EXECUTIVA DE PROTEÇÃO E DEFESA CIVIL
+              </div>
+              <div style={{ fontSize: 10, color: '#334155', lineHeight: 1.4, fontWeight: 500 }}>
+                RUA GUILHERME ROCHA, nº 1342 • CENTRO • 60030-140 • FORTALEZA - CEARÁ, BRASIL.<br />
+                <strong>Fone:</strong> (85) 3270-4052 &nbsp;|&nbsp; <strong>Emergência:</strong> 190 / 193 / 156
+              </div>
+            </div>
+            
+            {/* Faixa Colorida de 5 cores da Defesa Civil / Segurança Cidadã */}
+            <div className="doc-footer-color-stripe" style={{ display: 'flex', width: '100%', height: 8, borderRadius: 2, overflow: 'hidden' }}>
+              <div style={{ width: '16%', background: '#008C82' }} />
+              <div style={{ width: '30%', background: '#F26522' }} />
+              <div style={{ width: '10%', background: '#29A8E0' }} />
+              <div style={{ width: '16%', background: '#F26522' }} />
+              <div style={{ width: '28%', background: '#008C82' }} />
+            </div>
           </footer>
 
         </div>

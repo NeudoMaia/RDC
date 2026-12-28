@@ -1,28 +1,36 @@
-# Dependências do Node
+# Dependências e builds
 node_modules/
-
-# Build de produção
 dist/
+backend/dist/
+frontend/dist/
+backend/generated/prisma/
 
-# Ambiente local
+# Variáveis de ambiente e segredos
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+frontend/.env.*
 
-# Editor
-.vscode/
-.idea/
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-
-# Sistema
-.DS_Store
-Thumbs.db
-
-# Logs
+# Logs e arquivos locais sensíveis (contêm credenciais ou dumps locais)
 *.log
 npm-debug.log*
+backend_logs.txt
+db_fix_logs.txt
+db_push_logs.txt
+db_update_logs.txt
+db_users.txt
+deploy_output.txt
+deploy_vm.py
+deploy.bat
+enviar_para_vm.bat
+DEPLOY_VM_SEPOG.md
+project.tar.gz
 
-.vercel
+# Vercel e editores
+.vercel/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

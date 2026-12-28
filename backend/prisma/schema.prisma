@@ -1,0 +1,44 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  matricula String   @unique
+  name      String
+  email     String?
+  password           String
+  role               String   @default("AGENT") // ADMIN, AGENT
+  active             Boolean  @default(true)
+  mustChangePassword Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  reports   Report[]
+}
+
+model Report {
+  id          String   @id @default(uuid())
+  numero      String
+  ano         String
+  solicitante String
+  bairro      String
+  endereco    String
+  content     Json     // Contém a estrutura inteira do FormData
+  updatedBy   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([numero, ano])
+}
