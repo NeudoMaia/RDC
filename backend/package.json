@@ -7,6 +7,8 @@
     "start": "node dist/server.js",
     "dev": "nodemon src/server.ts",
     "build": "tsc",
+    "postinstall": "prisma generate",
+    "vercel-build": "node scripts/vercel-build.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

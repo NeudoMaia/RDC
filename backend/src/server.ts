@@ -9,7 +9,13 @@ import { PrismaClient, Prisma } from '@prisma/client';
 dotenv.config();
 
 const app = express();
-const prisma = new PrismaClient();
+const globalForPrisma = globalThis as typeof globalThis & { __rdcPrisma?: PrismaClient };
+const prisma = globalForPrisma.__rdcPrisma || new PrismaClient();
+if (process.env.NODE_ENV !== 'production') {
+  globalForPrisma.__rdcPrisma = prisma;
+} else {
+  globalForPrisma.__rdcPrisma = prisma;
+}
 const port = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_jwt_key_for_rdc';
 const JWT_EXPIRES_IN = (process.env.JWT_EXPIRES_IN || '7d') as jwt.SignOptions['expiresIn'];
@@ -198,7 +204,33 @@ export function requireAdmin(req: AuthRequest, res: Response, next: NextFunction
 
 // Healthcheck endpoint
 app.get('/api/health', (_req, res) => {
-  res.status(200).json({ status: 'ok', message: 'Backend is running correctly.' });
+  res.status(200).json({
+    status: 'ok',
+    message: 'Backend is running correctly.',
+    databaseConfigured: Boolean(process.env.DATABASE_URL),
+    runtime: process.env.VERCEL ? 'vercel' : 'node'
+  });
+});
+
+// Middleware de prontidão do banco e bootstrap inicial de administradores
+app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
+  if (req.path === '/health') {
+    return next();
+  }
+  if (!process.env.DATABASE_URL) {
+    return res.status(503).json({
+      error: 'Banco de dados não configurado no servidor (DATABASE_URL ausente). Conecte o Neon Postgres na aba Storage do projeto no Vercel.'
+    });
+  }
+  try {
+    await ensureBootstrapAdmins();
+    next();
+  } catch (err) {
+    console.error('Bootstrap admin error:', err);
+    return res.status(503).json({
+      error: 'Não foi possível conectar ao banco de dados no momento. Verifique a configuração da DATABASE_URL e tente novamente.'
+    });
+  }
 });
 
 // ============================================================================
@@ -779,6 +811,45 @@ app.patch('/api/users/:id/status', authenticateJWT, requireAdmin, async (req: Au
   }
 });
 
+// Change user/agent role (ADMIN <-> AGENT)
+app.patch('/api/users/:id/role', authenticateJWT, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const id = typeof req.params.id === 'string' ? req.params.id : '';
+    if (id === req.user?.id) {
+      return res.status(400).json({ error: 'Você não pode alterar o perfil da sua própria conta de administrador' });
+    }
+
+    const role = req.body.role;
+    if (role !== 'ADMIN' && role !== 'AGENT') {
+      return res.status(400).json({ error: 'Perfil inválido. Utilize ADMIN ou AGENT.' });
+    }
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: { role },
+      include: {
+        _count: {
+          select: { reports: true }
+        }
+      }
+    });
+
+    res.json({
+      id: updated.id,
+      matricula: updated.matricula,
+      name: updated.name,
+      role: updated.role,
+      active: updated.active,
+      mustChangePassword: updated.mustChangePassword,
+      reportsCount: updated._count.reports,
+      createdAt: updated.createdAt
+    });
+  } catch (error) {
+    console.error('Error updating user role:', error);
+    res.status(500).json({ error: 'Erro interno no servidor' });
+  }
+});
+
 // Authorize password reset for a user/agent (Admin sets mustChangePassword = true)
 app.post('/api/users/:id/reset-password', authenticateJWT, requireAdmin, async (req: AuthRequest, res) => {
   try {
@@ -901,35 +972,71 @@ app.get('/api/dashboard/stats', authenticateJWT, async (req: AuthRequest, res) =
   }
 });
 
-app.listen(port, () => {
-  console.log(`Server running on port ${port}`);
-});
+// Bootstrap inicial seguro de administradores (compatível com serverless)
+let bootstrapPromise: Promise<void> | null = null;
 
-// Seed default administrator if DB is empty
-async function seedDefaultAdmin() {
-  try {
-    const count = await prisma.user.count();
-    if (count === 0) {
-      const hashedPassword = await bcrypt.hash('admin123', 10);
-      await prisma.user.create({
-        data: {
-          name: 'Administrador Sistema',
-          matricula: 'admin',
-          role: 'ADMIN',
-          active: true,
-          mustChangePassword: false,
-          password: hashedPassword
-        }
+async function ensureBootstrapAdmins(): Promise<void> {
+  if (!bootstrapPromise) {
+    bootstrapPromise = (async () => {
+      const count = await prisma.user.count();
+      if (count === 0) {
+        const hashedPassword = await bcrypt.hash('admin123', 10);
+        await prisma.user.create({
+          data: {
+            name: 'Coordenador NUEME',
+            matricula: 'admin',
+            role: 'ADMIN',
+            active: true,
+            mustChangePassword: false,
+            password: hashedPassword
+          }
+        });
+        console.log('Database was empty. Seeded default admin account (matricula: admin).');
+      }
+
+      const primaryMatricula = (process.env.PRIMARY_ADMIN_MATRICULA || '51903').trim();
+      const primaryName = (process.env.PRIMARY_ADMIN_NAME || 'Elineldo Pinheiro').trim();
+
+      const existingPrimary = await prisma.user.findUnique({
+        where: { matricula: primaryMatricula }
       });
-      console.log('----------------------------------------------------');
-      console.log('Database was empty. Seeded default admin:');
-      console.log('Matrícula: admin');
-      console.log('Senha: admin123');
-      console.log('----------------------------------------------------');
-    }
-  } catch (error) {
-    console.error('Failed to seed default admin:', error);
+
+      if (!existingPrimary) {
+        const placeholderSecret = crypto.randomBytes(24).toString('hex');
+        const placeholderHash = await bcrypt.hash(placeholderSecret, 10);
+        await prisma.user.create({
+          data: {
+            name: primaryName,
+            matricula: primaryMatricula,
+            role: 'ADMIN',
+            active: true,
+            mustChangePassword: true,
+            password: placeholderHash
+          }
+        });
+        console.log(`Primary admin provisioned (matricula: ${primaryMatricula}, mustChangePassword: true).`);
+      } else if (existingPrimary.role !== 'ADMIN' || !existingPrimary.active) {
+        await prisma.user.update({
+          where: { matricula: primaryMatricula },
+          data: { role: 'ADMIN', active: true }
+        });
+        console.log(`Primary admin ensured active/ADMIN (matricula: ${primaryMatricula}).`);
+      }
+    })().catch((error) => {
+      bootstrapPromise = null;
+      throw error;
+    });
   }
+  return bootstrapPromise;
 }
 
-seedDefaultAdmin();
+if (!process.env.VERCEL) {
+  app.listen(port, () => {
+    console.log(`Server running on port ${port}`);
+  });
+  ensureBootstrapAdmins().catch((error) => {
+    console.error('Failed to bootstrap admin accounts:', error);
+  });
+}
+
+export default app;

@@ -4,7 +4,7 @@ import {
   FileCheck, ChevronRight, ChevronLeft, RotateCcw,
   Save, List, Trash2, FolderOpen, X, Search, CheckCircle, Eye, EyeOff,
   Users, LogOut, Menu, BarChart3, Lock, Download, Copy, KeyRound,
-  UserX, UserCheck, Crosshair
+  UserX, UserCheck, Crosshair, Shield, ShieldCheck
 } from 'lucide-react';
 import { OfficialReportLayout } from './components/OfficialReportLayout';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
@@ -141,6 +141,47 @@ const AgentsManagementPanel = ({
       setError('Erro de conexão ao cadastrar agente.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleToggleRole = async (agent: any) => {
+    const isAdmin = agent.role === 'ADMIN';
+    const targetRole = isAdmin ? 'AGENT' : 'ADMIN';
+    const actionLabel = isAdmin
+      ? `remover perfil Administrador de ${agent.name} (voltar para Agente)`
+      : `promover ${agent.name} para Administrador`;
+    if (!window.confirm(`Deseja ${actionLabel}?`)) return;
+    setError(null);
+    setSuccess(null);
+    setBusyId(agent.id);
+    try {
+      const res = await fetch(`/api/users/${agent.id}/role`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ role: targetRole })
+      });
+      if (res.status === 404) {
+        setError('Alteração de perfil ainda não está disponível nesta versão do servidor.');
+        return;
+      }
+      const resData = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(resData.error || 'Erro ao alterar perfil do agente.');
+        return;
+      }
+      showTempSuccess(
+        targetRole === 'ADMIN'
+          ? `${agent.name} promovido a Administrador!`
+          : `${agent.name} alterado para Agente.`
+      );
+      fetchAgents();
+    } catch {
+      setError('Erro de conexão ao alterar perfil.');
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -370,6 +411,20 @@ const AgentsManagementPanel = ({
 
                 {a.id !== currentUser?.id && (
                   <div style={{display:'flex',gap:5,flexShrink:0}}>
+                    <button
+                      onClick={() => handleToggleRole(a)}
+                      disabled={isBusy}
+                      style={{
+                        background: a.role === 'ADMIN' ? '#eff6ff' : '#f5f3ff',
+                        border: `1px solid ${a.role === 'ADMIN' ? '#bfdbfe' : '#ddd6fe'}`,
+                        borderRadius:6,cursor:isBusy?'not-allowed':'pointer',
+                        color: a.role === 'ADMIN' ? '#1d4ed8' : '#6d28d9',
+                        padding:'6px 8px',display:'flex',alignItems:'center',
+                      }}
+                      title={a.role === 'ADMIN' ? 'Alterar para Agente' : 'Promover a Administrador'}
+                    >
+                      {a.role === 'ADMIN' ? <ShieldCheck size={13}/> : <Shield size={13}/>}
+                    </button>
                     <button
                       onClick={() => handleResetAgentPassword(a)}
                       disabled={isBusy}
