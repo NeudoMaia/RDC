@@ -4,18 +4,11 @@ import crypto from 'crypto';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import { PrismaClient, Prisma } from '@prisma/client';
+import { getDataStore, getStorageMode } from './storage';
 
 dotenv.config();
 
 const app = express();
-const globalForPrisma = globalThis as typeof globalThis & { __rdcPrisma?: PrismaClient };
-const prisma = globalForPrisma.__rdcPrisma || new PrismaClient();
-if (process.env.NODE_ENV !== 'production') {
-  globalForPrisma.__rdcPrisma = prisma;
-} else {
-  globalForPrisma.__rdcPrisma = prisma;
-}
 const port = process.env.PORT || 3001;
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_jwt_key_for_rdc';
 const JWT_EXPIRES_IN = (process.env.JWT_EXPIRES_IN || '7d') as jwt.SignOptions['expiresIn'];
@@ -167,9 +160,7 @@ export function authenticateJWT(req: AuthRequest, res: Response, next: NextFunct
       }
 
       try {
-        const dbUser = await prisma.user.findUnique({
-          where: { id: payload.id }
-        });
+        const dbUser = await getDataStore().findUserById(payload.id);
         if (!dbUser) {
           return res.status(401).json({ error: 'Usuário não encontrado no banco de dados. Por favor, faça login novamente.' });
         }
@@ -204,22 +195,24 @@ export function requireAdmin(req: AuthRequest, res: Response, next: NextFunction
 
 // Healthcheck endpoint
 app.get('/api/health', (_req, res) => {
+  const storageMode = getStorageMode();
   res.status(200).json({
     status: 'ok',
     message: 'Backend is running correctly.',
-    databaseConfigured: Boolean(process.env.DATABASE_URL),
+    databaseConfigured: storageMode !== 'none',
+    storageMode,
     runtime: process.env.VERCEL ? 'vercel' : 'node'
   });
 });
 
-// Middleware de prontidão do banco e bootstrap inicial de administradores
+// Middleware de prontidão do armazenamento e bootstrap inicial de administradores
 app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
   if (req.path === '/health') {
     return next();
   }
-  if (!process.env.DATABASE_URL) {
+  if (getStorageMode() === 'none') {
     return res.status(503).json({
-      error: 'Banco de dados não configurado no servidor (DATABASE_URL ausente). Conecte o Neon Postgres na aba Storage do projeto no Vercel.'
+      error: 'Banco de dados não configurado no servidor (DATABASE_URL ou Vercel Blob ausentes).'
     });
   }
   try {
@@ -228,7 +221,7 @@ app.use('/api', async (req: Request, res: Response, next: NextFunction) => {
   } catch (err) {
     console.error('Bootstrap admin error:', err);
     return res.status(503).json({
-      error: 'Não foi possível conectar ao banco de dados no momento. Verifique a configuração da DATABASE_URL e tente novamente.'
+      error: 'Não foi possível conectar ao armazenamento de dados no momento. Tente novamente em instantes.'
     });
   }
 });
@@ -247,9 +240,7 @@ app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
       return res.status(400).json({ error: 'Matrícula e senha são obrigatórias' });
     }
 
-    const user = await prisma.user.findUnique({
-      where: { matricula }
-    });
+    const user = await getDataStore().findUserByMatricula(matricula);
 
     if (!user) {
       return res.status(401).json({ error: 'Matrícula ou senha inválidas' });
@@ -300,9 +291,8 @@ app.post('/api/auth/forgot-password', forgotPasswordRateLimiter, async (req, res
       return res.status(400).json({ error: 'A nova senha deve ter pelo menos 6 caracteres' });
     }
 
-    const user = await prisma.user.findUnique({
-      where: { matricula }
-    });
+    const store = getDataStore();
+    const user = await store.findUserByMatricula(matricula);
 
     if (!user) {
       return res.status(404).json({ error: 'Matrícula não encontrada' });
@@ -319,10 +309,7 @@ app.post('/api/auth/forgot-password', forgotPasswordRateLimiter, async (req, res
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await prisma.user.update({
-      where: { matricula },
-      data: { password: hashedPassword, mustChangePassword: false }
-    });
+    await store.updateUser(user.id, { password: hashedPassword, mustChangePassword: false });
 
     res.json({ message: 'Senha definida com sucesso' });
   } catch (error) {
@@ -350,7 +337,8 @@ app.post('/api/auth/change-password', authenticateJWT, async (req: AuthRequest, 
       return res.status(400).json({ error: 'A nova senha deve ter pelo menos 6 caracteres' });
     }
 
-    const dbUser = await prisma.user.findUnique({ where: { id: userId } });
+    const store = getDataStore();
+    const dbUser = await store.findUserById(userId);
     if (!dbUser) {
       return res.status(404).json({ error: 'Usuário não encontrado' });
     }
@@ -361,10 +349,7 @@ app.post('/api/auth/change-password', authenticateJWT, async (req: AuthRequest, 
     }
 
     const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await prisma.user.update({
-      where: { id: userId },
-      data: { password: hashedPassword, mustChangePassword: false }
-    });
+    await store.updateUser(userId, { password: hashedPassword, mustChangePassword: false });
 
     res.json({ message: 'Senha alterada com sucesso' });
   } catch (error) {
@@ -381,59 +366,10 @@ app.post('/api/auth/change-password', authenticateJWT, async (req: AuthRequest, 
 app.get('/api/reports', authenticateJWT, async (req: AuthRequest, res) => {
   try {
     const userId = req.user?.id;
-    const role = req.user?.role;
-    const isSummary = req.query.summary === '1';
+    const isAdmin = req.user?.role === 'ADMIN';
+    const summary = req.query.summary === '1';
 
-    const reports = await prisma.report.findMany({
-      where: role === 'ADMIN' ? {} : { userId },
-      include: {
-        user: {
-          select: {
-            name: true,
-            matricula: true
-          }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
-
-    const response = reports.map(r => {
-      const contentObj = (r.content && typeof r.content === 'object' ? r.content : {}) as Record<string, any>;
-      const hasPhotos = Boolean(contentObj.foto1 || contentObj.foto2 || contentObj.foto3 || contentObj.foto4);
-
-      if (isSummary) {
-        const { foto1: _f1, foto2: _f2, foto3: _f3, foto4: _f4, ...restContent } = contentObj;
-        return {
-          _id: r.id,
-          _savedAt: r.createdAt.toISOString(),
-          _updatedAt: r.updatedAt.toISOString(),
-          _updatedBy: r.updatedBy || null,
-          _isSummary: true,
-          hasPhotos,
-          userId: r.userId,
-          userName: r.user.name,
-          userMatricula: r.user.matricula,
-          ...restContent,
-          foto1: null,
-          foto2: null,
-          foto3: null,
-          foto4: null
-        };
-      }
-
-      return {
-        _id: r.id,
-        _savedAt: r.createdAt.toISOString(),
-        _updatedAt: r.updatedAt.toISOString(),
-        _updatedBy: r.updatedBy || null,
-        hasPhotos,
-        userId: r.userId,
-        userName: r.user.name,
-        userMatricula: r.user.matricula,
-        ...contentObj
-      };
-    });
-
+    const response = await getDataStore().listReports({ userId, isAdmin, summary });
     res.json(response);
   } catch (error) {
     console.error('Error fetching reports:', error);
@@ -445,22 +381,7 @@ app.get('/api/reports', authenticateJWT, async (req: AuthRequest, res) => {
 app.get('/api/reports/next-number', authenticateJWT, async (req, res) => {
   try {
     const ano = typeof req.query.ano === 'string' ? req.query.ano : new Date().getFullYear().toString();
-    const reportsForYear = await prisma.report.findMany({
-      where: { ano },
-      select: { numero: true }
-    });
-
-    let nextNum = 1;
-    if (reportsForYear.length > 0) {
-      const nums = reportsForYear
-        .map(r => parseInt(r.numero, 10))
-        .filter(n => !isNaN(n));
-      if (nums.length > 0) {
-        nextNum = Math.max(...nums) + 1;
-      }
-    }
-
-    const nextNumero = String(nextNum).padStart(3, '0');
+    const nextNumero = await getDataStore().getNextReportNumber(ano);
     res.json({ nextNumero });
   } catch (error) {
     console.error('Error calculating next report number:', error);
@@ -475,17 +396,7 @@ app.get('/api/reports/:id', authenticateJWT, async (req: AuthRequest, res) => {
     const userId = req.user?.id;
     const role = req.user?.role;
 
-    const existing = await prisma.report.findUnique({
-      where: { id },
-      include: {
-        user: {
-          select: {
-            name: true,
-            matricula: true
-          }
-        }
-      }
-    });
+    const existing = await getDataStore().getReportById(id);
 
     if (!existing) {
       return res.status(404).json({ error: 'Relatório não encontrado' });
@@ -495,19 +406,16 @@ app.get('/api/reports/:id', authenticateJWT, async (req: AuthRequest, res) => {
       return res.status(403).json({ error: 'Acesso negado: você não pode acessar o relatório de outro agente' });
     }
 
-    const contentObj = (existing.content && typeof existing.content === 'object' ? existing.content : {}) as Record<string, any>;
-    const hasPhotos = Boolean(contentObj.foto1 || contentObj.foto2 || contentObj.foto3 || contentObj.foto4);
-
     res.json({
       _id: existing.id,
-      _savedAt: existing.createdAt.toISOString(),
-      _updatedAt: existing.updatedAt.toISOString(),
+      _savedAt: existing.createdAt,
+      _updatedAt: existing.updatedAt,
       _updatedBy: existing.updatedBy || null,
-      hasPhotos,
+      hasPhotos: existing.hasPhotos,
       userId: existing.userId,
-      userName: existing.user.name,
-      userMatricula: existing.user.matricula,
-      ...contentObj
+      userName: existing.userName,
+      userMatricula: existing.userMatricula,
+      ...existing.content
     });
   } catch (error) {
     console.error('Error fetching single report:', error);
@@ -515,7 +423,7 @@ app.get('/api/reports/:id', authenticateJWT, async (req: AuthRequest, res) => {
   }
 });
 
-// Create report with atomic number generation (advisory lock + retry on P2002)
+// Create report with atomic number generation
 app.post('/api/reports', authenticateJWT, async (req: AuthRequest, res) => {
   try {
     const userId = req.user?.id;
@@ -531,73 +439,16 @@ app.post('/api/reports', authenticateJWT, async (req: AuthRequest, res) => {
       return res.status(400).json({ error: validationError });
     }
 
-    const lockKey = `rpr_seq_${ano}`;
-    let report = null;
-    const maxAttempts = 3;
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        report = await prisma.$transaction(async (tx) => {
-          // Serializa geração sequencial por ano dentro da transação PostgreSQL
-          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
-
-          const reportsForYear = await tx.report.findMany({
-            where: { ano },
-            select: { numero: true }
-          });
-
-          let nextNum = 1;
-          if (reportsForYear.length > 0) {
-            const nums = reportsForYear
-              .map(r => parseInt(r.numero, 10))
-              .filter(n => !isNaN(n));
-            if (nums.length > 0) {
-              nextNum = Math.max(...nums) + 1;
-            }
-          }
-          const autoNumero = String(nextNum).padStart(3, '0');
-
-          const content = {
-            ...req.body,
-            numero: autoNumero,
-            ano
-          };
-
-          return tx.report.create({
-            data: {
-              numero: autoNumero,
-              ano,
-              solicitante,
-              bairro,
-              endereco,
-              content,
-              userId
-            }
-          });
-        });
-        break;
-      } catch (txErr) {
-        const isUniqueConflict =
-          txErr instanceof Prisma.PrismaClientKnownRequestError && txErr.code === 'P2002';
-        if (isUniqueConflict && attempt < maxAttempts) {
-          continue;
-        }
-        throw txErr;
-      }
-    }
-
-    if (!report) {
-      return res.status(500).json({ error: 'Não foi possível gerar a numeração do relatório. Tente novamente.' });
-    }
-
-    res.status(201).json({
-      _id: report.id,
-      _savedAt: report.createdAt.toISOString(),
-      _updatedAt: report.updatedAt.toISOString(),
-      _updatedBy: null,
-      userId: report.userId,
-      ...(report.content as object)
+    const created = await getDataStore().createReport({
+      ano,
+      solicitante,
+      bairro,
+      endereco,
+      content: req.body,
+      userId
     });
+
+    res.status(201).json(created);
   } catch (error) {
     console.error('Error creating report:', error);
     res.status(500).json({ error: 'Erro interno no servidor' });
@@ -611,9 +462,8 @@ app.put('/api/reports/:id', authenticateJWT, async (req: AuthRequest, res) => {
     const userId = req.user?.id;
     const role = req.user?.role;
 
-    const existing = await prisma.report.findUnique({
-      where: { id }
-    });
+    const store = getDataStore();
+    const existing = await store.getReportById(id);
 
     if (!existing) {
       return res.status(404).json({ error: 'Relatório não encontrado' });
@@ -632,36 +482,20 @@ app.put('/api/reports/:id', authenticateJWT, async (req: AuthRequest, res) => {
       return res.status(400).json({ error: validationError });
     }
 
-    // Safeguard to prevent changing numero and ano after creation
-    const updatedNumero = existing.numero;
-    const updatedAno = existing.ano;
     const updatedBy = req.user ? `${req.user.name} (${req.user.matricula})` : null;
-
-    const content = {
-      ...req.body,
-      numero: updatedNumero,
-      ano: updatedAno
-    };
-
-    const updated = await prisma.report.update({
-      where: { id },
-      data: {
-        solicitante: solicitante || existing.solicitante,
-        bairro: bairro || existing.bairro,
-        endereco: endereco || existing.endereco,
-        updatedBy,
-        content
-      }
+    const updated = await store.updateReport(id, {
+      solicitante,
+      bairro,
+      endereco,
+      content: req.body,
+      updatedBy
     });
 
-    res.json({
-      _id: updated.id,
-      _savedAt: updated.createdAt.toISOString(),
-      _updatedAt: updated.updatedAt.toISOString(),
-      _updatedBy: updated.updatedBy || null,
-      userId: updated.userId,
-      ...(updated.content as object)
-    });
+    if (!updated) {
+      return res.status(404).json({ error: 'Relatório não encontrado' });
+    }
+
+    res.json(updated);
   } catch (error) {
     console.error('Error updating report:', error);
     res.status(500).json({ error: 'Erro interno no servidor' });
@@ -675,9 +509,8 @@ app.delete('/api/reports/:id', authenticateJWT, async (req: AuthRequest, res) =>
     const userId = req.user?.id;
     const role = req.user?.role;
 
-    const existing = await prisma.report.findUnique({
-      where: { id }
-    });
+    const store = getDataStore();
+    const existing = await store.getReportById(id);
 
     if (!existing) {
       return res.status(404).json({ error: 'Relatório não encontrado' });
@@ -687,7 +520,7 @@ app.delete('/api/reports/:id', authenticateJWT, async (req: AuthRequest, res) =>
       return res.status(403).json({ error: 'Acesso negado: você não pode deletar o relatório de outro agente' });
     }
 
-    await prisma.report.delete({ where: { id } });
+    await store.deleteReport(id);
     res.json({ message: 'Relatório excluído com sucesso' });
   } catch (error) {
     console.error('Error deleting report:', error);
@@ -702,14 +535,7 @@ app.delete('/api/reports/:id', authenticateJWT, async (req: AuthRequest, res) =>
 // List all users
 app.get('/api/users', authenticateJWT, requireAdmin, async (_req, res) => {
   try {
-    const users = await prisma.user.findMany({
-      include: {
-        _count: {
-          select: { reports: true }
-        }
-      },
-      orderBy: { name: 'asc' }
-    });
+    const users = await getDataStore().listUsers();
     res.json(users.map(u => ({
       id: u.id,
       matricula: u.matricula,
@@ -717,7 +543,7 @@ app.get('/api/users', authenticateJWT, requireAdmin, async (_req, res) => {
       role: u.role,
       active: u.active,
       mustChangePassword: u.mustChangePassword,
-      reportsCount: u._count.reports,
+      reportsCount: u.reportsCount,
       createdAt: u.createdAt
     })));
   } catch (error) {
@@ -737,9 +563,8 @@ app.post('/api/users', authenticateJWT, requireAdmin, async (req, res) => {
       return res.status(400).json({ error: 'Matrícula e nome são obrigatórios' });
     }
 
-    const existing = await prisma.user.findUnique({
-      where: { matricula }
-    });
+    const store = getDataStore();
+    const existing = await store.findUserByMatricula(matricula);
 
     if (existing) {
       return res.status(400).json({ error: 'Esta matrícula já está cadastrada' });
@@ -749,15 +574,13 @@ app.post('/api/users', authenticateJWT, requireAdmin, async (req, res) => {
     const placeholderSecret = crypto.randomBytes(24).toString('hex');
     const placeholderHash = await bcrypt.hash(placeholderSecret, 10);
 
-    const user = await prisma.user.create({
-      data: {
-        matricula,
-        name,
-        role,
-        active: true,
-        mustChangePassword: true,
-        password: placeholderHash
-      }
+    const user = await store.createUser({
+      matricula,
+      name,
+      role,
+      active: true,
+      mustChangePassword: true,
+      password: placeholderHash
     });
 
     res.status(201).json({
@@ -785,15 +608,10 @@ app.patch('/api/users/:id/status', authenticateJWT, requireAdmin, async (req: Au
     }
 
     const active = Boolean(req.body.active);
-    const updated = await prisma.user.update({
-      where: { id },
-      data: { active },
-      include: {
-        _count: {
-          select: { reports: true }
-        }
-      }
-    });
+    const updated = await getDataStore().updateUser(id, { active });
+    if (!updated) {
+      return res.status(404).json({ error: 'Usuário não encontrado' });
+    }
 
     res.json({
       id: updated.id,
@@ -802,7 +620,7 @@ app.patch('/api/users/:id/status', authenticateJWT, requireAdmin, async (req: Au
       role: updated.role,
       active: updated.active,
       mustChangePassword: updated.mustChangePassword,
-      reportsCount: updated._count.reports,
+      reportsCount: updated.reportsCount,
       createdAt: updated.createdAt
     });
   } catch (error) {
@@ -824,15 +642,10 @@ app.patch('/api/users/:id/role', authenticateJWT, requireAdmin, async (req: Auth
       return res.status(400).json({ error: 'Perfil inválido. Utilize ADMIN ou AGENT.' });
     }
 
-    const updated = await prisma.user.update({
-      where: { id },
-      data: { role },
-      include: {
-        _count: {
-          select: { reports: true }
-        }
-      }
-    });
+    const updated = await getDataStore().updateUser(id, { role });
+    if (!updated) {
+      return res.status(404).json({ error: 'Usuário não encontrado' });
+    }
 
     res.json({
       id: updated.id,
@@ -841,7 +654,7 @@ app.patch('/api/users/:id/role', authenticateJWT, requireAdmin, async (req: Auth
       role: updated.role,
       active: updated.active,
       mustChangePassword: updated.mustChangePassword,
-      reportsCount: updated._count.reports,
+      reportsCount: updated.reportsCount,
       createdAt: updated.createdAt
     });
   } catch (error) {
@@ -858,7 +671,8 @@ app.post('/api/users/:id/reset-password', authenticateJWT, requireAdmin, async (
       return res.status(400).json({ error: 'Use a opção "Alterar Senha" no menu para trocar sua própria senha' });
     }
 
-    const existing = await prisma.user.findUnique({ where: { id } });
+    const store = getDataStore();
+    const existing = await store.findUserById(id);
     if (!existing) {
       return res.status(404).json({ error: 'Usuário não encontrado' });
     }
@@ -866,12 +680,9 @@ app.post('/api/users/:id/reset-password', authenticateJWT, requireAdmin, async (
     const placeholderSecret = crypto.randomBytes(24).toString('hex');
     const placeholderHash = await bcrypt.hash(placeholderSecret, 10);
 
-    await prisma.user.update({
-      where: { id },
-      data: {
-        password: placeholderHash,
-        mustChangePassword: true
-      }
+    await store.updateUser(id, {
+      password: placeholderHash,
+      mustChangePassword: true
     });
 
     res.json({
@@ -891,16 +702,18 @@ app.delete('/api/users/:id', authenticateJWT, requireAdmin, async (req: AuthRequ
       return res.status(400).json({ error: 'Você não pode excluir sua própria conta de administrador' });
     }
 
-    const reportCount = await prisma.report.count({ where: { userId: id } });
+    const store = getDataStore();
+    const reportCount = await store.countReportsByUser(id);
     if (reportCount > 0) {
       return res.status(409).json({
         error: 'Este agente possui relatórios registrados. Desative o acesso em vez de excluir para preservar o histórico oficial.'
       });
     }
 
-    await prisma.user.delete({
-      where: { id }
-    });
+    const deleted = await store.deleteUser(id);
+    if (!deleted) {
+      return res.status(404).json({ error: 'Usuário não encontrado' });
+    }
 
     res.json({ message: 'Usuário excluído com sucesso' });
   } catch (error) {
@@ -913,113 +726,55 @@ app.delete('/api/users/:id', authenticateJWT, requireAdmin, async (req: AuthRequ
 app.get('/api/dashboard/stats', authenticateJWT, async (req: AuthRequest, res) => {
   try {
     const userId = req.user?.id;
-    const role = req.user?.role;
-
-    const totalReports = await prisma.report.count();
-    const scopedReports = await prisma.report.findMany({
-      where: role === 'ADMIN' ? {} : { userId },
-      select: { content: true }
-    });
-
-    let interdicoes = 0;
-    let familiasAtingidas = 0;
-    let pessoasAtingidas = 0;
-    let obitos = 0;
-    const byRegional: Record<string, number> = {};
-    const byCategoria: Record<string, number> = {};
-
-    for (const r of scopedReports) {
-      const c = (r.content && typeof r.content === 'object' ? r.content : {}) as Record<string, any>;
-      const medidas = Array.isArray(c.medidas) ? c.medidas : [];
-      if (medidas.some((m: string) => typeof m === 'string' && m.toLowerCase().includes('interdição'))) {
-        interdicoes += 1;
-      }
-
-      const fam = parseInt(String(c.familias || '0'), 10);
-      const adu = parseInt(String(c.adultos || '0'), 10);
-      const cri = parseInt(String(c.criancas || '0'), 10);
-      const ido = parseInt(String(c.idosos || '0'), 10);
-      const obi = parseInt(String(c.obitos || '0'), 10);
-
-      if (!isNaN(fam)) familiasAtingidas += fam;
-      if (!isNaN(adu)) pessoasAtingidas += adu;
-      if (!isNaN(cri)) pessoasAtingidas += cri;
-      if (!isNaN(ido)) pessoasAtingidas += ido;
-      if (!isNaN(obi)) obitos += obi;
-
-      const reg = typeof c.regional === 'string' && c.regional.trim() ? c.regional.trim() : 'Não informada';
-      byRegional[reg] = (byRegional[reg] || 0) + 1;
-
-      const cat = typeof c.eventoCat === 'string' && c.eventoCat.trim() ? c.eventoCat.trim() : 'Não classificada';
-      byCategoria[cat] = (byCategoria[cat] || 0) + 1;
-    }
-
-    res.json({
-      total: totalReports,
-      open: 0,
-      critical: 0,
-      scopedTotal: scopedReports.length,
-      interdicoes,
-      familiasAtingidas,
-      pessoasAtingidas,
-      obitos,
-      byRegional,
-      byCategoria
-    });
+    const isAdmin = req.user?.role === 'ADMIN';
+    const stats = await getDataStore().getDashboardStats({ userId, isAdmin });
+    res.json(stats);
   } catch (error) {
     console.error('Error computing dashboard stats:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
 
-// Bootstrap inicial seguro de administradores (compatível com serverless)
+// Bootstrap inicial seguro de administradores (compatível com serverless e Vercel Blob)
 let bootstrapPromise: Promise<void> | null = null;
 
 async function ensureBootstrapAdmins(): Promise<void> {
   if (!bootstrapPromise) {
     bootstrapPromise = (async () => {
-      const count = await prisma.user.count();
+      const store = getDataStore();
+      const count = await store.countUsers();
       if (count === 0) {
         const hashedPassword = await bcrypt.hash('admin123', 10);
-        await prisma.user.create({
-          data: {
-            name: 'Coordenador NUEME',
-            matricula: 'admin',
-            role: 'ADMIN',
-            active: true,
-            mustChangePassword: false,
-            password: hashedPassword
-          }
+        await store.createUser({
+          name: 'Coordenador NUEME',
+          matricula: 'admin',
+          role: 'ADMIN',
+          active: true,
+          mustChangePassword: false,
+          password: hashedPassword
         });
-        console.log('Database was empty. Seeded default admin account (matricula: admin).');
+        console.log('Storage was empty. Seeded default admin account (matricula: admin).');
       }
 
       const primaryMatricula = (process.env.PRIMARY_ADMIN_MATRICULA || '51903').trim();
       const primaryName = (process.env.PRIMARY_ADMIN_NAME || 'Elineldo Pinheiro').trim();
 
-      const existingPrimary = await prisma.user.findUnique({
-        where: { matricula: primaryMatricula }
-      });
+      const existingPrimary = await store.findUserByMatricula(primaryMatricula);
 
       if (!existingPrimary) {
         const placeholderSecret = crypto.randomBytes(24).toString('hex');
         const placeholderHash = await bcrypt.hash(placeholderSecret, 10);
-        await prisma.user.create({
-          data: {
-            name: primaryName,
-            matricula: primaryMatricula,
-            role: 'ADMIN',
-            active: true,
-            mustChangePassword: true,
-            password: placeholderHash
-          }
+        await store.createUser({
+          name: primaryName,
+          matricula: primaryMatricula,
+          role: 'ADMIN',
+          active: true,
+          mustChangePassword: true,
+          password: placeholderHash
         });
         console.log(`Primary admin provisioned (matricula: ${primaryMatricula}, mustChangePassword: true).`);
       } else if (existingPrimary.role !== 'ADMIN' || !existingPrimary.active) {
-        await prisma.user.update({
-          where: { matricula: primaryMatricula },
-          data: { role: 'ADMIN', active: true }
-        });
+        await store.updateUser(existingPrimary.id, { role: 'ADMIN', active: true });
         console.log(`Primary admin ensured active/ADMIN (matricula: ${primaryMatricula}).`);
       }
     })().catch((error) => {
