@@ -2079,7 +2079,7 @@ export default function App() {
                       Precisa anexar mais fotos a esta ocorrência?
                     </div>
                     <div style={{ fontSize: '0.73rem', color: 'var(--gray-500)', marginTop: 1 }}>
-                      Adicione até {MAX_EXTRA_PHOTOS} fotos extras (total de 12). Elas sairão em página de Anexo no final do PDF.
+                      Adicione até {MAX_EXTRA_PHOTOS} fotos extras (total de 12). Elas aparecerão em sequência na mesma seção fotográfica, acima das assinaturas.
                     </div>
                   </div>
                 </div>
@@ -2089,7 +2089,7 @@ export default function App() {
                   onClick={() => setShowExtraPhotosSection(true)}
                   style={{ borderColor: 'var(--brand)', color: 'var(--brand-dark)', background: 'var(--brand-pale)' }}
                 >
-                  <Plus size={15} /> Adicionar Fotos Complementares (Anexo)
+                  <Plus size={15} /> Adicionar Mais Fotos
                 </button>
               </div>
             ) : (
@@ -2100,7 +2100,7 @@ export default function App() {
                 }}>
                   <div>
                     <div style={{ fontSize: '0.86rem', fontWeight: 800, color: 'var(--gray-800)', display: 'flex', alignItems: 'center', gap: 7 }}>
-                      <Images size={16} color="var(--brand)" /> Anexo Fotográfico Complementar (Opcional)
+                      <Images size={16} color="var(--brand)" /> Fotos Adicionais (Opcional)
                     </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--gray-500)', marginTop: 2 }}>
                       {extraPhotos.length} / {MAX_EXTRA_PHOTOS} foto(s) extra(s) · Total no relatório: <strong>{totalCount} / 12</strong> · Tamanho aprox.: <strong>~{totalMB} MB / 3,5 MB</strong>
@@ -2165,7 +2165,7 @@ export default function App() {
                         <div className="photo-card" key={foto.id} style={{ background: 'white' }}>
                           <div className="photo-card-title" style={{ justifyContent: 'space-between' }}>
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                              <Camera size={12} /> FOTO {String(num).padStart(2, '0')} – Anexo
+                              <Camera size={12} /> FOTO {String(num).padStart(2, '0')}
                             </span>
                             <span style={{ display: 'inline-flex', gap: 4 }}>
                               <button
