@@ -281,10 +281,9 @@ class PrismaDataStore implements DataStore {
 
     return reports.map(r => {
       const contentObj = (r.content && typeof r.content === 'object' ? r.content : {}) as Record<string, any>;
-      const hasPhotos = Boolean(contentObj.foto1 || contentObj.foto2 || contentObj.foto3 || contentObj.foto4);
+      const { summary, hasPhotos, photosCount } = stripPhotos(contentObj);
 
       if (opts.summary) {
-        const { foto1: _f1, foto2: _f2, foto3: _f3, foto4: _f4, ...restContent } = contentObj;
         return {
           _id: r.id,
           _savedAt: r.createdAt.toISOString(),
@@ -292,14 +291,16 @@ class PrismaDataStore implements DataStore {
           _updatedBy: r.updatedBy || null,
           _isSummary: true,
           hasPhotos,
+          photosCount,
           userId: r.userId,
           userName: r.user.name,
           userMatricula: r.user.matricula,
-          ...restContent,
+          ...summary,
           foto1: null,
           foto2: null,
           foto3: null,
-          foto4: null
+          foto4: null,
+          fotosExtras: []
         };
       }
 
@@ -309,6 +310,7 @@ class PrismaDataStore implements DataStore {
         _updatedAt: r.updatedAt.toISOString(),
         _updatedBy: r.updatedBy || null,
         hasPhotos,
+        photosCount,
         userId: r.userId,
         userName: r.user.name,
         userMatricula: r.user.matricula,
@@ -519,6 +521,7 @@ interface ReportIndexEntry {
   createdAt: string;
   updatedAt: string;
   hasPhotos: boolean;
+  photosCount?: number;
   contentSummary: Record<string, any>;
 }
 
@@ -594,10 +597,13 @@ async function writePrivateJson<T>(pathname: string, value: T): Promise<void> {
   });
 }
 
-function stripPhotos(contentObj: Record<string, any>): { summary: Record<string, any>; hasPhotos: boolean } {
-  const hasPhotos = Boolean(contentObj.foto1 || contentObj.foto2 || contentObj.foto3 || contentObj.foto4);
-  const { foto1: _f1, foto2: _f2, foto3: _f3, foto4: _f4, ...rest } = contentObj;
-  return { summary: rest, hasPhotos };
+function stripPhotos(contentObj: Record<string, any>): { summary: Record<string, any>; hasPhotos: boolean; photosCount: number } {
+  const mainCount = [contentObj.foto1, contentObj.foto2, contentObj.foto3, contentObj.foto4].filter(Boolean).length;
+  const extraCount = Array.isArray(contentObj.fotosExtras) ? contentObj.fotosExtras.filter((f: any) => f && f.src).length : 0;
+  const photosCount = mainCount + extraCount;
+  const hasPhotos = photosCount > 0;
+  const { foto1: _f1, foto2: _f2, foto3: _f3, foto4: _f4, fotosExtras: _fe, ...rest } = contentObj;
+  return { summary: rest, hasPhotos, photosCount };
 }
 
 class VercelBlobDataStore implements DataStore {
@@ -723,6 +729,7 @@ class VercelBlobDataStore implements DataStore {
     if (opts.summary) {
       return scoped.map(r => {
         const owner = userMap.get(r.userId);
+        const { summary: cleanSummary } = stripPhotos(r.contentSummary || {});
         return {
           _id: r.id,
           _savedAt: r.createdAt,
@@ -730,14 +737,16 @@ class VercelBlobDataStore implements DataStore {
           _updatedBy: r.updatedBy || null,
           _isSummary: true,
           hasPhotos: r.hasPhotos,
+          photosCount: r.photosCount ?? (r.hasPhotos ? 1 : 0),
           userId: r.userId,
           userName: owner?.name || '',
           userMatricula: owner?.matricula || '',
-          ...r.contentSummary,
+          ...cleanSummary,
           foto1: null,
           foto2: null,
           foto3: null,
-          foto4: null
+          foto4: null,
+          fotosExtras: []
         };
       });
     }
@@ -831,7 +840,7 @@ class VercelBlobDataStore implements DataStore {
       content
     };
 
-    const { summary, hasPhotos } = stripPhotos(content);
+    const { summary, hasPhotos, photosCount } = stripPhotos(content);
     const indexEntry: ReportIndexEntry = {
       id,
       numero: autoNumero,
@@ -844,6 +853,7 @@ class VercelBlobDataStore implements DataStore {
       createdAt: now,
       updatedAt: now,
       hasPhotos,
+      photosCount,
       contentSummary: summary
     };
 
@@ -894,7 +904,7 @@ class VercelBlobDataStore implements DataStore {
       content
     };
 
-    const { summary, hasPhotos } = stripPhotos(content);
+    const { summary, hasPhotos, photosCount } = stripPhotos(content);
     const idx = index.findIndex(r => r.id === id);
     const indexEntry: ReportIndexEntry = {
       id: updated.id,
@@ -908,6 +918,7 @@ class VercelBlobDataStore implements DataStore {
       createdAt: updated.createdAt,
       updatedAt: now,
       hasPhotos,
+      photosCount,
       contentSummary: summary
     };
 

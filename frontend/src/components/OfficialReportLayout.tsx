@@ -85,6 +85,11 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
   };
 
   const hasPhotos = Boolean(data.foto1 || data.foto2 || data.foto3 || data.foto4);
+  const extraPhotos = Array.isArray(data.fotosExtras) ? data.fotosExtras.filter(f => f && f.src) : [];
+  const annexPages: typeof extraPhotos[] = [];
+  for (let i = 0; i < extraPhotos.length; i += 4) {
+    annexPages.push(extraPhotos.slice(i, i + 4));
+  }
 
   return (
     <div className="preview-modal-overlay">
@@ -629,41 +634,49 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
           )}
 
           {/* --- SEÇÃO X: ANEXO FOTOGRÁFICO DE CAMPO --- */}
-          {hasPhotos && (
+          {(hasPhotos || extraPhotos.length > 0) && (
             <section className="report-section photo-section">
               <div className="section-title-bar">
                 <span className="section-number">X</span>
                 <h3>ANEXO FOTOGRÁFICO DE CAMPO</h3>
               </div>
-              
-              <div className="doc-photo-grid">
-                {([1, 2, 3, 4] as const).map(num => {
-                  const fk = `foto${num}` as 'foto1'|'foto2'|'foto3'|'foto4';
-                  const lk = `legenda${num}` as 'legenda1'|'legenda2'|'legenda3'|'legenda4';
-                  const src = data[fk];
-                  const legend = data[lk];
 
-                  if (!src && isConcise) return null;
+              {hasPhotos && (
+                <div className="doc-photo-grid">
+                  {([1, 2, 3, 4] as const).map(num => {
+                    const fk = `foto${num}` as 'foto1'|'foto2'|'foto3'|'foto4';
+                    const lk = `legenda${num}` as 'legenda1'|'legenda2'|'legenda3'|'legenda4';
+                    const src = data[fk];
+                    const legend = data[lk];
 
-                  return (
-                    <div key={num} className="doc-photo-card">
-                      <div className="photo-card-header">
-                        FOTO {String(num).padStart(2, '0')}
+                    if (!src && isConcise) return null;
+
+                    return (
+                      <div key={num} className="doc-photo-card">
+                        <div className="photo-card-header">
+                          FOTO {String(num).padStart(2, '0')}
+                        </div>
+                        <div className="photo-card-img-wrap">
+                          {src ? (
+                            <img src={src} alt={`Foto ${num}`} />
+                          ) : (
+                            <div className="photo-card-placeholder">Sem registro fotográfico</div>
+                          )}
+                        </div>
+                        <div className="photo-card-legend">
+                          <strong>Legenda:</strong> {legend || 'Sem descrição informada'}
+                        </div>
                       </div>
-                      <div className="photo-card-img-wrap">
-                        {src ? (
-                          <img src={src} alt={`Foto ${num}`} />
-                        ) : (
-                          <div className="photo-card-placeholder">Sem registro fotográfico</div>
-                        )}
-                      </div>
-                      <div className="photo-card-legend">
-                        <strong>Legenda:</strong> {legend || 'Sem descrição informada'}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {extraPhotos.length > 0 && (
+                <div className="doc-extra-photos-note">
+                  + {extraPhotos.length} foto(s) complementar(es) apresentada(s) no <strong>Anexo Fotográfico Complementar</strong> ao final deste relatório ({annexPages.length} {annexPages.length === 1 ? 'folha anexa' : 'folhas anexas'}).
+                </div>
+              )}
             </section>
           )}
 
@@ -749,6 +762,60 @@ export const OfficialReportLayout: React.FC<OfficialReportLayoutProps> = ({
               <div style={{ width: '28%', background: '#008C82' }} />
             </div>
           </footer>
+
+          {/* --- PÁGINA(S) DE ANEXO FOTOGRÁFICO COMPLEMENTAR (SOMENTE QUANDO HOUVER FOTOS EXTRAS) --- */}
+          {annexPages.map((pagePhotos, pageIdx) => (
+            <div key={pageIdx} className="doc-annex-page">
+              <div className="doc-annex-header">
+                <div>
+                  <div className="doc-annex-kicker">COEPDC · SESEC · NUEME</div>
+                  <h3 className="doc-annex-title">
+                    ANEXO FOTOGRÁFICO COMPLEMENTAR
+                  </h3>
+                </div>
+                <div className="doc-annex-protocol">
+                  <div className="doc-annex-rpr">RPR Nº {data.numero || '____'} / {data.ano}</div>
+                  <div className="doc-annex-sheet">
+                    Folha {pageIdx + 1} de {annexPages.length} · {fmtDate(data.data)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="doc-annex-meta">
+                <span><strong>Solicitante:</strong> {data.solicitante || 'Não informado'}</span>
+                <span><strong>Local:</strong> {[data.endereco, data.bairro].filter(Boolean).join(' – ') || 'Não informado'}</span>
+              </div>
+
+              <div className="doc-photo-grid doc-annex-grid">
+                {pagePhotos.map((foto, idx) => {
+                  const photoNumber = 5 + pageIdx * 4 + idx;
+                  return (
+                    <div key={foto.id || photoNumber} className="doc-photo-card">
+                      <div className="photo-card-header">
+                        FOTO {String(photoNumber).padStart(2, '0')} (ANEXO)
+                      </div>
+                      <div className="photo-card-img-wrap doc-annex-img-wrap">
+                        <img src={foto.src} alt={`Foto ${photoNumber}`} />
+                      </div>
+                      <div className="photo-card-legend">
+                        <strong>Legenda:</strong> {foto.legenda || 'Sem descrição informada'}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="doc-annex-footer">
+                <div>
+                  Documento anexo ao <strong>RPR Nº {data.numero || '____'}/{data.ano}</strong>
+                  {reportId && <> &nbsp;·&nbsp; Cód. Verificador: <strong>{reportId.slice(0, 8).toUpperCase()}</strong></>}
+                </div>
+                <div className="doc-annex-rubrica">
+                  Visto / Rubrica da Equipe: ___________________________
+                </div>
+              </div>
+            </div>
+          ))}
 
         </div>
       </div>

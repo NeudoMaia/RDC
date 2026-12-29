@@ -4,7 +4,7 @@ import {
   FileCheck, ChevronRight, ChevronLeft, RotateCcw,
   Save, List, Trash2, FolderOpen, X, Search, CheckCircle, Eye, EyeOff,
   Users, LogOut, Menu, BarChart3, Lock, Download, Copy, KeyRound,
-  UserX, UserCheck, Crosshair, Shield, ShieldCheck
+  UserX, UserCheck, Crosshair, Shield, ShieldCheck, Plus, ArrowUp, ArrowDown, Images
 } from 'lucide-react';
 import { OfficialReportLayout } from './components/OfficialReportLayout';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
@@ -13,6 +13,8 @@ import logoDefesaCivil from './components/logo-defesa-civil.png';
 import {
   FormData,
   SavedReport,
+  FotoExtra,
+  MAX_EXTRA_PHOTOS,
   PatologiaKey,
   PatologiaEntry,
   BAIRROS,
@@ -818,6 +820,8 @@ export default function App() {
   const [isDirty, setIsDirty] = useState(false);
   const [pendingDraft, setPendingDraft] = useState<{ data: FormData; savedAt: string; withoutPhotos?: boolean } | null>(null);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [showExtraPhotosSection, setShowExtraPhotosSection] = useState(false);
+  const [extraPhotoNotice, setExtraPhotoNotice] = useState<string | null>(null);
   const [validationAttempted, setValidationAttempted] = useState(false);
   const [validationModalErrors, setValidationModalErrors] = useState<string[] | null>(null);
   const skipDirtyRef = useRef(true);
@@ -899,7 +903,8 @@ export default function App() {
         try {
           const withoutPhotosData: FormData = {
             ...data,
-            foto1: null, foto2: null, foto3: null, foto4: null
+            foto1: null, foto2: null, foto3: null, foto4: null,
+            fotosExtras: []
           };
           localStorage.setItem(DRAFT_LS_KEY, JSON.stringify({
             data: withoutPhotosData,
@@ -1188,9 +1193,12 @@ export default function App() {
   const handleLoadReport = async (r: SavedReport) => {
     const full = await fetchFullReport(r);
     if (!full) return;
-    const { _id, _savedAt, _updatedAt, _updatedBy, _isSummary, hasPhotos, userId, userName, userMatricula, ...formData } = full;
+    const { _id, _savedAt, _updatedAt, _updatedBy, _isSummary, hasPhotos, photosCount, userId, userName, userMatricula, ...formData } = full;
     skipDirtyRef.current = true;
-    setData({ ...initialData, ...(formData as FormData) });
+    const loadedExtras = Array.isArray(formData.fotosExtras) ? formData.fotosExtras : [];
+    setData({ ...initialData, ...(formData as FormData), fotosExtras: loadedExtras });
+    setShowExtraPhotosSection(loadedExtras.length > 0);
+    setExtraPhotoNotice(null);
     setEditingId(_id);
     setEditingMeta({ savedAt: _savedAt, updatedAt: _updatedAt || null });
     setIsDirty(false);
@@ -1204,7 +1212,7 @@ export default function App() {
   const handlePreviewSavedReport = async (r: SavedReport) => {
     const full = await fetchFullReport(r);
     if (!full) return;
-    const { _id, _savedAt, _updatedAt, _updatedBy, _isSummary, hasPhotos, userId, userName, userMatricula, ...formData } = full;
+    const { _id, _savedAt, _updatedAt, _updatedBy, _isSummary, hasPhotos, photosCount, userId, userName, userMatricula, ...formData } = full;
     setPreviewReport({
       data: { ...initialData, ...(formData as FormData) },
       reportId: _id,
@@ -1235,7 +1243,10 @@ export default function App() {
       ano: new Date().getFullYear().toString(),
       data: new Date().toISOString().split('T')[0],
       numero: '',
+      fotosExtras: [],
     });
+    setShowExtraPhotosSection(false);
+    setExtraPhotoNotice(null);
     setEditingId(null);
     setEditingMeta(null);
     setIsDirty(true);
@@ -1297,6 +1308,8 @@ export default function App() {
     setEditingMeta(null);
     setIsDirty(false);
     setGpsStatus(null);
+    setShowExtraPhotosSection(false);
+    setExtraPhotoNotice(null);
     setValidationAttempted(false);
     setValidationModalErrors(null);
     setActiveTab(1);
@@ -1431,44 +1444,129 @@ export default function App() {
     );
   };
 
-  const handlePhoto = (e:React.ChangeEvent<HTMLInputElement>, key:'foto1'|'foto2'|'foto3'|'foto4') => {
+  const compressImageFile = (file: File, maxSize = 800, quality = 0.68): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Falha ao ler imagem'));
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Falha ao carregar imagem'));
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          let width = img.width;
+          let height = img.height;
+
+          if (width > height) {
+            if (width > maxSize) {
+              height = Math.round(height * (maxSize / width));
+              width = maxSize;
+            }
+          } else {
+            if (height > maxSize) {
+              width = Math.round(width * (maxSize / height));
+              height = maxSize;
+            }
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx?.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        if (event.target?.result) {
+          img.src = event.target.result as string;
+        } else {
+          reject(new Error('Arquivo vazio'));
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handlePhoto = async (e:React.ChangeEvent<HTMLInputElement>, key:'foto1'|'foto2'|'foto3'|'foto4') => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        let width = img.width;
-        let height = img.height;
-        const MAX_SIZE = 800; // Redimensionar para no máximo 800px para poupar espaço
-        
-        if (width > height) {
-          if (width > MAX_SIZE) {
-            height = Math.round(height * (MAX_SIZE / width));
-            width = MAX_SIZE;
-          }
-        } else {
-          if (height > MAX_SIZE) {
-            width = Math.round(width * (MAX_SIZE / height));
-            height = MAX_SIZE;
-          }
-        }
-        
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx?.drawImage(img, 0, 0, width, height);
-        
-        // Comprime para JPEG com 70% de qualidade
-        const compressedBase64 = canvas.toDataURL('image/jpeg', 0.7);
-        set(key, compressedBase64);
-      };
-      if (event.target?.result) {
-        img.src = event.target.result as string;
+    try {
+      const compressedBase64 = await compressImageFile(file, 800, 0.7);
+      set(key, compressedBase64);
+    } catch {
+      alert('Não foi possível processar a imagem selecionada.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleAddExtraPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const currentExtras = Array.isArray(data.fotosExtras) ? data.fotosExtras : [];
+    const remaining = MAX_EXTRA_PHOTOS - currentExtras.length;
+    if (remaining <= 0) {
+      setExtraPhotoNotice(`Limite máximo atingido: ${MAX_EXTRA_PHOTOS} fotos complementares (12 no total).`);
+      return;
+    }
+
+    const toProcess = files.slice(0, remaining);
+    if (files.length > remaining) {
+      setExtraPhotoNotice(`Foram selecionadas ${files.length} imagens. Adicionadas apenas ${remaining} para respeitar o limite de ${MAX_EXTRA_PHOTOS} fotos extras.`);
+    } else {
+      setExtraPhotoNotice(null);
+    }
+
+    const added: FotoExtra[] = [];
+    for (let i = 0; i < toProcess.length; i++) {
+      try {
+        const src = await compressImageFile(toProcess[i], 800, 0.68);
+        const id = typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}_${i}_${Math.random().toString(36).slice(2, 8)}`;
+        added.push({ id, src, legenda: '' });
+      } catch {
+        // ignora arquivo inválido
       }
-    };
-    reader.readAsDataURL(file);
+    }
+
+    if (added.length > 0) {
+      setIsDirty(true);
+      setShowExtraPhotosSection(true);
+      setData(prev => ({
+        ...prev,
+        fotosExtras: [...(Array.isArray(prev.fotosExtras) ? prev.fotosExtras : []), ...added].slice(0, MAX_EXTRA_PHOTOS)
+      }));
+    }
+  };
+
+  const handleExtraPhotoLegend = (id: string, legenda: string) => {
+    setIsDirty(true);
+    setData(prev => ({
+      ...prev,
+      fotosExtras: (prev.fotosExtras || []).map(f => (f.id === id ? { ...f, legenda } : f))
+    }));
+  };
+
+  const handleRemoveExtraPhoto = (id: string) => {
+    setIsDirty(true);
+    setExtraPhotoNotice(null);
+    setData(prev => ({
+      ...prev,
+      fotosExtras: (prev.fotosExtras || []).filter(f => f.id !== id)
+    }));
+  };
+
+  const handleMoveExtraPhoto = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    setIsDirty(true);
+    setData(prev => {
+      const list = [...(prev.fotosExtras || [])];
+      if (target < 0 || target >= list.length) return prev;
+      const tmp = list[index];
+      list[index] = list[target];
+      list[target] = tmp;
+      return { ...prev, fotosExtras: list };
+    });
   };
 
   const mapsUrl = data.coordenadas
@@ -1490,7 +1588,7 @@ export default function App() {
     })) completed.add(2);
     if (data.solo.length > 0 || data.drenagem.length > 0 || data.vizinhanca.length > 0 || data.familias || data.vitimas.length > 0) completed.add(3);
     if (data.parecer.trim() && !errorTabs.has(4)) completed.add(4);
-    if (data.foto1 || data.foto2 || data.foto3 || data.foto4 || data.dataDespacho || data.parecerSupervisao.trim()) completed.add(5);
+    if (data.foto1 || data.foto2 || data.foto3 || data.foto4 || (data.fotosExtras?.length || 0) > 0 || data.dataDespacho || data.parecerSupervisao.trim()) completed.add(5);
 
     return { errorTabs, completed };
   }, [data, validationAttempted, getValidationErrors]);
@@ -1918,7 +2016,7 @@ export default function App() {
       <p style={{fontSize:'0.78rem',color:'var(--gray-500)',marginBottom:20}}>
         Insira até 4 imagens representativas do ponto de vista estrutural e de risco.
       </p>
-      <div className="photo-grid" style={{marginBottom:32}}>
+      <div className="photo-grid" style={{marginBottom:24}}>
         {([1,2,3,4] as const).map(num=>{
           const fk=`foto${num}` as 'foto1'|'foto2'|'foto3'|'foto4';
           const lk=`legenda${num}` as 'legenda1'|'legenda2'|'legenda3'|'legenda4';
@@ -1949,6 +2047,181 @@ export default function App() {
           );
         })}
       </div>
+
+      {/* ---- ANEXO FOTOGRÁFICO COMPLEMENTAR (OPCIONAL: + ATÉ 8 FOTOS EXTRAS) ---- */}
+      {(() => {
+        const extraPhotos = Array.isArray(data.fotosExtras) ? data.fotosExtras : [];
+        const mainCount = [data.foto1, data.foto2, data.foto3, data.foto4].filter(Boolean).length;
+        const totalCount = mainCount + extraPhotos.length;
+        const totalBytes = [data.foto1, data.foto2, data.foto3, data.foto4, ...extraPhotos.map(f => f.src)]
+          .reduce((sum, s) => sum + (s ? s.length : 0), 0);
+        const totalMB = (totalBytes / (1024 * 1024)).toFixed(2).replace('.', ',');
+        const isExpanded = showExtraPhotosSection || extraPhotos.length > 0;
+        const isFull = extraPhotos.length >= MAX_EXTRA_PHOTOS;
+
+        return (
+          <div style={{
+            marginBottom: 32,
+            background: '#f8fafc',
+            border: '1.5px dashed #cbd5e1',
+            borderRadius: 14,
+            padding: '16px 18px'
+          }}>
+            {!isExpanded ? (
+              <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                gap: 12, flexWrap: 'wrap'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <Images size={20} color="var(--brand)" style={{ flexShrink: 0 }} />
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--gray-800)' }}>
+                      Precisa anexar mais fotos a esta ocorrência?
+                    </div>
+                    <div style={{ fontSize: '0.73rem', color: 'var(--gray-500)', marginTop: 1 }}>
+                      Adicione até {MAX_EXTRA_PHOTOS} fotos extras (total de 12). Elas sairão em página de Anexo no final do PDF.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowExtraPhotosSection(true)}
+                  style={{ borderColor: 'var(--brand)', color: 'var(--brand-dark)', background: 'var(--brand-pale)' }}
+                >
+                  <Plus size={15} /> Adicionar Fotos Complementares (Anexo)
+                </button>
+              </div>
+            ) : (
+              <>
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  gap: 12, flexWrap: 'wrap', marginBottom: 14
+                }}>
+                  <div>
+                    <div style={{ fontSize: '0.86rem', fontWeight: 800, color: 'var(--gray-800)', display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <Images size={16} color="var(--brand)" /> Anexo Fotográfico Complementar (Opcional)
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--gray-500)', marginTop: 2 }}>
+                      {extraPhotos.length} / {MAX_EXTRA_PHOTOS} foto(s) extra(s) · Total no relatório: <strong>{totalCount} / 12</strong> · Tamanho aprox.: <strong>~{totalMB} MB / 3,5 MB</strong>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <label
+                      className="btn btn-primary"
+                      style={{
+                        padding: '7px 14px',
+                        fontSize: '0.78rem',
+                        opacity: isFull ? 0.5 : 1,
+                        pointerEvents: isFull ? 'none' : 'auto',
+                        cursor: isFull ? 'not-allowed' : 'pointer'
+                      }}
+                    >
+                      <Plus size={14} /> {isFull ? 'Limite atingido (8/8)' : 'Selecionar Foto(s)'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={isFull}
+                        style={{ display: 'none' }}
+                        onChange={handleAddExtraPhotos}
+                      />
+                    </label>
+                    {extraPhotos.length === 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => { setShowExtraPhotosSection(false); setExtraPhotoNotice(null); }}
+                        style={{ padding: '7px 10px', fontSize: '0.75rem' }}
+                      >
+                        Fechar
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {extraPhotoNotice && (
+                  <div style={{
+                    background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8,
+                    padding: '8px 12px', fontSize: '0.74rem', color: '#9a3412', marginBottom: 12
+                  }}>
+                    {extraPhotoNotice}
+                  </div>
+                )}
+
+                {extraPhotos.length === 0 ? (
+                  <div style={{
+                    textAlign: 'center', padding: '22px 16px', background: 'white',
+                    borderRadius: 10, border: '1px solid #e2e8f0', fontSize: '0.78rem', color: 'var(--gray-400)'
+                  }}>
+                    Nenhuma foto complementar adicionada ainda. Você pode selecionar várias imagens de uma só vez.
+                  </div>
+                ) : (
+                  <div className="photo-grid">
+                    {extraPhotos.map((foto, idx) => {
+                      const num = 5 + idx;
+                      return (
+                        <div className="photo-card" key={foto.id} style={{ background: 'white' }}>
+                          <div className="photo-card-title" style={{ justifyContent: 'space-between' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                              <Camera size={12} /> FOTO {String(num).padStart(2, '0')} – Anexo
+                            </span>
+                            <span style={{ display: 'inline-flex', gap: 4 }}>
+                              <button
+                                type="button"
+                                onClick={() => handleMoveExtraPhoto(idx, -1)}
+                                disabled={idx === 0}
+                                style={{
+                                  border: '1px solid var(--gray-200)', background: 'var(--gray-50)',
+                                  borderRadius: 5, padding: '2px 5px', cursor: idx === 0 ? 'not-allowed' : 'pointer',
+                                  opacity: idx === 0 ? 0.35 : 1, display: 'flex'
+                                }}
+                                title="Mover para cima"
+                              >
+                                <ArrowUp size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleMoveExtraPhoto(idx, 1)}
+                                disabled={idx === extraPhotos.length - 1}
+                                style={{
+                                  border: '1px solid var(--gray-200)', background: 'var(--gray-50)',
+                                  borderRadius: 5, padding: '2px 5px', cursor: idx === extraPhotos.length - 1 ? 'not-allowed' : 'pointer',
+                                  opacity: idx === extraPhotos.length - 1 ? 0.35 : 1, display: 'flex'
+                                }}
+                                title="Mover para baixo"
+                              >
+                                <ArrowDown size={11} />
+                              </button>
+                            </span>
+                          </div>
+                          <div className="photo-preview" style={{ flex: 1, marginBottom: 8 }}>
+                            <img src={foto.src} alt={`Foto ${num}`} />
+                            <span className="photo-remove-btn" onClick={() => handleRemoveExtraPhoto(foto.id)}>
+                              ✕ Remover imagem
+                            </span>
+                          </div>
+                          <div className="photo-caption">
+                            <label className="form-label">Legenda</label>
+                            <input
+                              value={foto.legenda}
+                              onChange={e => handleExtraPhotoLegend(foto.id, e.target.value)}
+                              className="form-input"
+                              style={{ fontSize: '0.78rem', padding: '7px 10px' }}
+                              placeholder={`Descrição da foto ${num}...`}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })()}
       <div className="form-section-divider"/>
       <SectionHeader num={11} title="Fluxo de Despachos – Sistema Integrado"/>
       <div className="form-grid form-grid-2" style={{marginBottom:24}}>

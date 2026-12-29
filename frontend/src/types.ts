@@ -14,6 +14,14 @@ export interface PatologiaEntry {
   obs: string;
 }
 
+export interface FotoExtra {
+  id: string;
+  src: string;
+  legenda: string;
+}
+
+export const MAX_EXTRA_PHOTOS = 8;
+
 export interface FormData {
   numero: string;
   ano: string;
@@ -68,6 +76,7 @@ export interface FormData {
   legenda3: string;
   foto4: string | null;
   legenda4: string;
+  fotosExtras?: FotoExtra[];
   equipe: string;
   dataDespacho: string;
   encaminhamento: string[];
@@ -84,6 +93,7 @@ export interface SavedReport extends FormData {
   _updatedBy?: string | null;
   _isSummary?: boolean;
   hasPhotos?: boolean;
+  photosCount?: number;
   userId?: string;
   userName?: string;
   userMatricula?: string;
@@ -285,6 +295,7 @@ export const initialData: FormData = {
   parecer:'',
   foto1:null, legenda1:'', foto2:null, legenda2:'',
   foto3:null, legenda3:'', foto4:null, legenda4:'',
+  fotosExtras: [],
   equipe:'', dataDespacho:'', encaminhamento:[],
   orgaoOutros:'', orgaoOutrosTexto:'', detalhesEncaminhamento:'',
   parecerSupervisao:'',
